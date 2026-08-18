@@ -30,3 +30,9 @@
 - [x] Create persistent, protected storage for administrative audit-log entries.
 - [x] Add full administrator task and habit management controls inside Settings.
 - [x] Validate administrator authorization, audit persistence, and logout behavior end to end.
+- [x] Apply the newly provided official OMNI LIFE logo to the app icon, splash screen, and welcome flow.
+- [x] Add skippable first-launch welcome messages that introduce OMNI LIFE and offer registration or login.
+- [x] Add required manual registration fields for name, date of birth, email, and phone, plus an optional secondary contact method.
+- [x] Add manual login that securely recognizes a registered profile by its identity details.
+- [x] Persist manual profile data with server-side validation and protect personal information access.
+- [x] Validate the full onboarding, registration, login, skip, and persisted-profile flows.

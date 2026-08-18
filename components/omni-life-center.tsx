@@ -19,12 +19,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenContainer } from "@/components/screen-container";
 import { FixedBackControl } from "@/components/fixed-back-control";
 import { FocusedDashboard } from "@/components/home/focused-dashboard";
+import { ManualAccessGate } from "@/components/manual-access-gate";
 import { NotificationControlPanel } from "@/components/notification-control-panel";
 import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
 import { SettingsView } from "@/components/settings-view";
 import type { AdminBulkAction, AdminHabitAction, AdminTaskAction } from "@/components/settings-view";
 import { useAuth } from "@/hooks/use-auth";
 import { isAuthorizedOmniAdmin } from "@/lib/admin-access";
+import { clearManualProfile, loadManualProfile, loadWelcomeSeen, markWelcomeSeen, saveManualProfile, type ManualProfileSession } from "@/lib/manual-session";
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
 import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
@@ -159,6 +161,9 @@ function ScreenTitle({ title, subtitle, action }: { title: string; subtitle?: st
 export function OmniLifeCenter() {
   const insets = useSafeAreaInsets();
   const { user, isAuthenticated, logout } = useAuth();
+  const [manualProfile, setManualProfile] = useState<ManualProfileSession | null>(null);
+  const [manualReady, setManualReady] = useState(false);
+  const [welcomeSeen, setWelcomeSeen] = useState(false);
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [isArabic, setIsArabic] = useState(true);
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
@@ -233,9 +238,21 @@ export function OmniLifeCenter() {
   };
 
   const handleLogout = async () => {
+    await clearManualProfile();
+    setManualProfile(null);
     await logout();
     setScreen("dashboard");
     setToast(t("تم تسجيل الخروج بنجاح.", "You have been signed out."));
+  };
+
+  const handleManualProfile = async (profile: ManualProfileSession) => {
+    await saveManualProfile(profile);
+    setManualProfile(profile);
+  };
+
+  const handleWelcomeSeen = () => {
+    void markWelcomeSeen();
+    setWelcomeSeen(true);
   };
 
   const routeFromNotification = useCallback((target: OmniNotificationTarget) => {
@@ -245,6 +262,14 @@ export function OmniLifeCenter() {
 
   useEffect(() => {
     void configureOmniNotificationChannel();
+  }, []);
+
+  useEffect(() => {
+    void Promise.all([loadManualProfile(), loadWelcomeSeen()]).then(([profile, hasSeenWelcome]) => {
+      setManualProfile(profile);
+      setWelcomeSeen(hasSeenWelcome);
+      setManualReady(true);
+    });
   }, []);
 
   useEffect(() => {
@@ -359,12 +384,15 @@ export function OmniLifeCenter() {
     />
   );
 
+  if (!manualReady) return <View style={[styles.app, styles.emptyState]}><Text style={styles.emptyTitle}>OMNI LIFE</Text></View>;
+  if (!manualProfile && !isAuthenticated) return <ManualAccessGate welcomeSeen={welcomeSeen} onWelcomeSeen={handleWelcomeSeen} onAuthenticated={(profile) => { void handleManualProfile(profile); }} />;
+
   const content = screen === "dashboard" ? dashboard
     : screen === "tasks" ? <TasksView t={t} tasks={tasks} filter={taskFilter} setFilter={setTaskFilter} onToggle={toggleTask} onBreak={breakFriction} onToggleStep={toggleStep} onReschedule={(id) => { setTasks((current) => current.map((task) => task.id === id ? { ...task, reschedules: task.reschedules + 1 } : task)); setToast(t("تم تأجيل المهمة ليوم واحد.", "Task rescheduled for tomorrow.")); }} onDelete={(id) => setTasks((current) => current.filter((task) => task.id !== id))} onAdd={() => setComposer("task")} />
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setComposer("habit")} />
     : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated} isAdmin={isAdmin} adminEmail={user?.email ?? null} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={user?.email ?? manualProfile?.email ?? null} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   const navItems: { key: Exclude<Screen, "notifications">; label: string; icon: any }[] = [

@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { adminAuditLogs, type AdminAuditLog, type InsertAdminAuditLog, InsertUser, users } from "../drizzle/schema";
+import { adminAuditLogs, manualProfiles, type AdminAuditLog, type InsertAdminAuditLog, type InsertManualProfile, type ManualProfile, InsertUser, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -100,4 +100,28 @@ export async function listAdminAuditLogs(limit = 30): Promise<AdminAuditLog[]> {
   const db = await getDb();
   if (!db) return [];
   return db.select().from(adminAuditLogs).orderBy(desc(adminAuditLogs.createdAt)).limit(limit);
+}
+
+export type PublicManualProfile = Pick<ManualProfile, "id" | "fullName" | "birthDate" | "email" | "phone" | "secondaryContact">;
+
+export function toPublicManualProfile(profile: ManualProfile): PublicManualProfile {
+  const { id, fullName, birthDate, email, phone, secondaryContact } = profile;
+  return { id, fullName, birthDate, email, phone, secondaryContact };
+}
+
+export async function getManualProfileByEmail(email: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available for manual profile access");
+  const result = await db.select().from(manualProfiles).where(eq(manualProfiles.email, email.toLowerCase())).limit(1);
+  return result[0];
+}
+
+export async function createManualProfile(input: InsertManualProfile) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available for manual profile registration");
+  const result = await db.insert(manualProfiles).values(input);
+  const id = result[0].insertId;
+  const created = await db.select().from(manualProfiles).where(eq(manualProfiles.id, Number(id))).limit(1);
+  if (!created[0]) throw new Error("Manual profile was not created");
+  return created[0];
 }

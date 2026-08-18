@@ -3,7 +3,7 @@ from pathlib import Path
 from PIL import Image
 
 
-SOURCE = Path("/home/ubuntu/upload/pasted_file_fKS7es_image.png")
+SOURCE = Path("/home/ubuntu/upload/197045.png")
 TARGETS = {
     "icon.png": 512,
     "splash-icon.png": 640,

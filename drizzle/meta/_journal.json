@@ -15,6 +15,13 @@
       "when": 1787080037059,
       "tag": "0001_chemical_kat_farrell",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1787080898756,
+      "tag": "0002_brown_stryfe",
+      "breakpoints": true
     }
   ]
 }

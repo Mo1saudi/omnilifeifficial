@@ -1,4 +1,4 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { date, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -37,3 +37,19 @@ export const adminAuditLogs = mysqlTable("admin_audit_logs", {
 
 export type AdminAuditLog = typeof adminAuditLogs.$inferSelect;
 export type InsertAdminAuditLog = typeof adminAuditLogs.$inferInsert;
+
+export const manualProfiles = mysqlTable("manual_profiles", {
+  id: int("id").autoincrement().primaryKey(),
+  fullName: varchar("fullName", { length: 160 }).notNull(),
+  birthDate: date("birthDate").notNull(),
+  email: varchar("email", { length: 320 }).notNull().unique(),
+  phone: varchar("phone", { length: 32 }).notNull(),
+  secondaryContact: varchar("secondaryContact", { length: 255 }),
+  pinSalt: varchar("pinSalt", { length: 64 }).notNull(),
+  pinHash: varchar("pinHash", { length: 128 }).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type ManualProfile = typeof manualProfiles.$inferSelect;
+export type InsertManualProfile = typeof manualProfiles.$inferInsert;
