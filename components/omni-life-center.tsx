@@ -1,7 +1,9 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useEffect, useMemo, useState } from "react";
+import * as Haptics from "expo-haptics";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -10,10 +12,16 @@ import {
   Text,
   TextInput,
   View,
+  Platform,
 } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { FocusedDashboard } from "@/components/home/focused-dashboard";
+import { NotificationControlPanel } from "@/components/notification-control-panel";
+import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
+import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
+import type { OmniNotificationTarget } from "@/lib/notification-routing";
 
 type Screen = "dashboard" | "tasks" | "habits" | "finance" | "advisor" | "notifications";
 type Energy = "high" | "medium" | "low";
@@ -144,9 +152,10 @@ export function OmniLifeCenter() {
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [isArabic, setIsArabic] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [water, setWater] = useState(2100);
+  const water = 2100;
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [habits, setHabits] = useState<Habit[]>(initialHabits);
+  const [completedHabitIds, setCompletedHabitIds] = useState<string[]>([]);
   const [ideas, setIdeas] = useState<Idea[]>(initialIdeas);
   const [subs, setSubs] = useState<Subscription[]>(initialSubs);
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
@@ -169,6 +178,15 @@ export function OmniLifeCenter() {
   const unreadCount = notifications.filter((item) => !item.read).length;
   const wheelAverage = Math.round(Object.values(wheel).reduce((sum, value) => sum + value, 0) / Object.keys(wheel).length);
 
+  const routeFromNotification = useCallback((target: OmniNotificationTarget) => {
+    setScreen(target.kind === "task" ? "tasks" : "habits");
+    setToast(isArabic ? `تم فتح ${target.kind === "task" ? "المهمة" : "العادة"} المرتبطة بالتنبيه.` : `Opened the ${target.kind} connected to this alert.`);
+  }, [isArabic]);
+
+  useEffect(() => {
+    void configureOmniNotificationChannel();
+  }, []);
+
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 2800);
@@ -188,9 +206,11 @@ export function OmniLifeCenter() {
     }
   }, [isArabic, zenSeconds]);
 
-  const addWater = (amount: number) => {
-    setWater((current) => Math.min(4000, current + amount));
-    setToast(t(`تمت إضافة ${amount} مل إلى سجل الترطيب.`, `${amount} ml added to hydration.`));
+  const addQuickTask = (title: string) => {
+    const normalizedTitle = title.trim();
+    if (!normalizedTitle) return;
+    setTasks((current) => [{ id: `quick-${Date.now()}`, title: normalizedTitle, detail: t("مهمة اليوم الجديدة", "Your new task for today"), energy: "medium", priority: "medium", done: false, reschedules: 0 }, ...current]);
+    setToast(t("أُضيفت المهمة إلى أولويات اليوم.", "Task added to today’s priorities."));
   };
 
   const triggerSync = () => {
@@ -211,6 +231,7 @@ export function OmniLifeCenter() {
   };
 
   const toggleTask = (id: string) => {
+    if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setTasks((current) => current.map((task) => task.id === id ? { ...task, done: !task.done } : task));
     setToast(t("تم تحديث حالة المهمة.", "Task status updated."));
   };
@@ -223,6 +244,9 @@ export function OmniLifeCenter() {
   };
 
   const completeHabit = (id: string) => {
+    if (completedHabitIds.includes(id)) return;
+    if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setCompletedHabitIds((current) => [...current, id]);
     setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, streak: habit.streak + 1, emergency: false } : habit));
     setToast(t("رائع، زادت سلسلة الالتزام اليومية.", "Great work — your streak grew."));
   };
@@ -257,15 +281,21 @@ export function OmniLifeCenter() {
   };
 
   const dashboard = (
-    <DashboardView
-      t={t}
-      water={water}
+    <FocusedDashboard
+      isArabic={isArabic}
       isSyncing={isSyncing}
       onSync={triggerSync}
-      onWater={() => addWater(250)}
+      tasks={tasks}
+      habits={habits}
+      completedHabitIds={completedHabitIds}
+      onQuickAddTask={addQuickTask}
+      onToggleTask={toggleTask}
+      onBreakFriction={breakFriction}
+      onCompleteHabit={completeHabit}
       onOpenTasks={() => setScreen("tasks")}
+      onOpenHabits={() => setScreen("habits")}
+      onOpenFinance={() => setScreen("finance")}
       onOpenAdvisor={() => setScreen("advisor")}
-      onToast={setToast}
     />
   );
 
@@ -286,10 +316,11 @@ export function OmniLifeCenter() {
 
   return (
     <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-background" safeAreaClassName="bg-background">
+      <OmniNotificationRoutingBridge onTarget={routeFromNotification} />
       <View style={styles.app}>
         <View style={styles.header}>
           <Pressable onPress={() => setScreen("dashboard")} style={({ pressed }) => [styles.brand, pressed && styles.pressed]}>
-            <View style={styles.brandMark}><Text style={styles.brandMarkText}>O</Text></View>
+            <Image source={require("@/assets/images/icon.png")} style={styles.avatar} resizeMode="cover" />
             <View>
               <Text style={styles.brandTitle}>OMNI LIFE</Text>
               <Text style={styles.brandSub}>CENTER · LIFE OS</Text>
@@ -337,7 +368,7 @@ export function OmniLifeCenter() {
   );
 }
 
-function DashboardView({ t, water, isSyncing, onSync, onWater, onOpenTasks, onOpenAdvisor, onToast }: { t: (ar: string, en: string) => string; water: number; isSyncing: boolean; onSync: () => void; onWater: () => void; onOpenTasks: () => void; onOpenAdvisor: () => void; onToast: (message: string) => void }) {
+export function DashboardView({ t, water, isSyncing, onSync, onWater, onOpenTasks, onOpenAdvisor, onToast }: { t: (ar: string, en: string) => string; water: number; isSyncing: boolean; onSync: () => void; onWater: () => void; onOpenTasks: () => void; onOpenAdvisor: () => void; onToast: (message: string) => void }) {
   return <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
     <View style={styles.greetingRow}>
       <View><Text style={styles.eyebrow}>{t("الثلاثاء، 18 أغسطس", "Tuesday, August 18")}</Text><Text style={styles.heroTitle}>{t("صباحك متوازن، محمد", "Your day is in balance")}</Text></View>
@@ -435,7 +466,8 @@ function AdvisorView({ t, messages, input, setInput, onSend, onPrompt }: { t: (a
 }
 
 function NotificationsView({ t, notifications, onBack, onMarkAll, onToggle }: { t: (ar: string, en: string) => string; notifications: typeof seedNotifications; onBack: () => void; onMarkAll: () => void; onToggle: (id: string) => void }) {
-  return <FlatList data={notifications} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<><View style={styles.notificationHeader}><Pressable onPress={onBack} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="arrow-forward" size={21} color={palette.ink} /></Pressable><View style={{ flex: 1 }}><Text style={styles.screenTitle}>{t("الإشعارات الذكية", "Smart alerts")}</Text><Text style={styles.screenSubtitle}>{t("رسائل تحافظ على إيقاع يومك.", "Messages that protect your rhythm.")}</Text></View><ActionButton label={t("قراءة الكل", "Read all")} icon="done-all" compact onPress={onMarkAll} /></View><View style={styles.pulseCard}><Icon name="notifications-active" size={22} color={palette.cyan} /><View style={{ flex: 1 }}><Text style={styles.cardHeading}>{t("نبضات الانتباه اليومية", "Daily engagement pulses")}</Text><Text style={styles.cardCaption}>{t("تنبيهات التركيز والترطيب مفعّلة محليًا.", "Focus and hydration alerts are locally enabled.")}</Text></View></View></>} renderItem={({ item }) => <Pressable onPress={() => onToggle(item.id)} style={({ pressed }) => [styles.notificationCard, !item.read && styles.notificationUnread, pressed && styles.pressed]}><View style={[styles.notificationIcon, { backgroundColor: item.read ? palette.raised : palette.cyan + "22" }]}><Icon name={item.icon} size={20} color={item.read ? palette.muted : palette.cyan} /></View><View style={{ flex: 1 }}><Text style={[styles.taskTitle, item.read && { color: palette.muted }]}>{item.title}</Text><Text style={styles.taskDetail}>{item.body}</Text><Text style={styles.notificationTime}>{item.read ? t("تمت القراءة", "Read") : t("اضغط للتعليم كمقروء", "Tap to mark read")}</Text></View>{!item.read ? <View style={styles.unreadDot} /> : null}</Pressable>} />;
+  const [notificationStatus, setNotificationStatus] = useState("");
+  return <FlatList data={notifications} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<><View style={styles.notificationHeader}><Pressable onPress={onBack} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="arrow-forward" size={21} color={palette.ink} /></Pressable><View style={{ flex: 1 }}><Text style={styles.screenTitle}>{t("الإشعارات الذكية", "Smart alerts")}</Text><Text style={styles.screenSubtitle}>{t("رسائل تحافظ على إيقاع يومك.", "Messages that protect your rhythm.")}</Text></View><ActionButton label={t("قراءة الكل", "Read all")} icon="done-all" compact onPress={onMarkAll} /></View><NotificationControlPanel t={t} onStatus={setNotificationStatus} />{notificationStatus ? <Text style={styles.cardCaption}>{notificationStatus}</Text> : null}<View style={styles.pulseCard}><Icon name="notifications-active" size={22} color={palette.cyan} /><View style={{ flex: 1 }}><Text style={styles.cardHeading}>{t("نبضات الانتباه اليومية", "Daily engagement pulses")}</Text><Text style={styles.cardCaption}>{t("تنبيهات التركيز والترطيب مفعّلة محليًا.", "Focus and hydration alerts are locally enabled.")}</Text></View></View></>} renderItem={({ item }) => <Pressable onPress={() => onToggle(item.id)} style={({ pressed }) => [styles.notificationCard, !item.read && styles.notificationUnread, pressed && styles.pressed]}><View style={[styles.notificationIcon, { backgroundColor: item.read ? palette.raised : palette.cyan + "22" }]}><Icon name={item.icon} size={20} color={item.read ? palette.muted : palette.cyan} /></View><View style={{ flex: 1 }}><Text style={[styles.taskTitle, item.read && { color: palette.muted }]}>{item.title}</Text><Text style={styles.taskDetail}>{item.body}</Text><Text style={styles.notificationTime}>{item.read ? t("تمت القراءة", "Read") : t("اضغط للتعليم كمقروء", "Tap to mark read")}</Text></View>{!item.read ? <View style={styles.unreadDot} /> : null}</Pressable>} />;
 }
 
 function Empty({ text }: { text: string }) { return <View style={styles.emptyState}><Icon name="check-circle-outline" size={40} color={palette.muted} /><Text style={styles.emptyTitle}>{text}</Text></View>; }
