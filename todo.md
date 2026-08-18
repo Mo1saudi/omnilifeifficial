@@ -46,6 +46,7 @@
 - [x] Validate administrator password login and protected panel access.
 - [x] Configure Supabase as the secure remote account and profile store.
 - [x] Synchronize registered user profile data to Supabase without exposing passwords.
-- [ ] Add a Telegram-assisted password-reset flow using one-time reset links or codes rather than password retrieval.
-- [ ] Validate data protection, account recovery, and external integration behavior end to end.
+- [x] Add a Telegram-assisted password-reset flow using one-time reset links or codes rather than password retrieval.
+- [x] Validate data protection, account recovery, and external integration behavior end to end.
 - [x] Add secure Telegram account linking for Supabase-authenticated users.
+- [ ] Review and approve Row Level Security policies for the pre-existing public Supabase tables before enabling RLS globally.
