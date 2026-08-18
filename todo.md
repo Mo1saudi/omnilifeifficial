@@ -37,3 +37,5 @@
 - [x] Persist manual profile data with server-side validation and protect personal information access.
 - [x] Validate the full onboarding, registration, login, skip, and persisted-profile flows.
 - [x] Rename the manual access credential to “كلمة السر” across registration and login screens.
+- [x] Add a show/hide password control to the manual login screen.
+- [x] Require and validate password confirmation during manual account registration.

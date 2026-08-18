@@ -12,6 +12,10 @@ export const manualRegistrationSchema = z.object({
   phone: z.string().trim().min(7).max(32).regex(validPhone),
   secondaryContact: z.string().trim().max(255).optional(),
   pin: z.string().regex(/^\d{6}$/, "PIN must contain exactly 6 digits"),
+  passwordConfirmation: z.string().regex(/^\d{6}$/, "Password confirmation must contain exactly 6 digits"),
+}).refine((value) => value.pin === value.passwordConfirmation, {
+  message: "Passwords do not match",
+  path: ["passwordConfirmation"],
 });
 
 export const manualLoginSchema = z.object({
