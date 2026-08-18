@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 
-import { buildOmniNotificationRoute, parseOmniNotificationTarget, type OmniNotificationTarget } from "@/lib/notification-routing";
+import { buildOmniNotificationRoute, parseOmniNotificationTarget, supportsNativeNotifications, type OmniNotificationTarget } from "@/lib/notification-routing";
 
 export const OMNI_HIGH_PRIORITY_CHANNEL = "omni-life-high-priority";
 
@@ -14,15 +14,17 @@ export type OmniNotificationInput = {
 
 export type OmniNotificationPermission = "granted" | "denied" | "unsupported";
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    priority: Notifications.AndroidNotificationPriority.MAX,
-  }),
-});
+if (supportsNativeNotifications(Platform.OS)) {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+    }),
+  });
+}
 
 export async function configureOmniNotificationChannel() {
   if (Platform.OS !== "android") return null;
@@ -102,6 +104,7 @@ export async function scheduleHighPriorityNotification(input: OmniNotificationIn
 }
 
 export function observeOmniNotificationResponses(onTarget: (target: OmniNotificationTarget) => void) {
+  if (!supportsNativeNotifications(Platform.OS)) return () => undefined;
   const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
     const target = parseOmniNotificationTarget(response.notification.request.content.data);
     if (target) onTarget(target);
@@ -110,6 +113,7 @@ export function observeOmniNotificationResponses(onTarget: (target: OmniNotifica
 }
 
 export async function handleLastOmniNotificationResponse(onTarget: (target: OmniNotificationTarget) => void) {
+  if (!supportsNativeNotifications(Platform.OS)) return;
   const response = await Notifications.getLastNotificationResponseAsync();
   const target = parseOmniNotificationTarget(response?.notification.request.content.data);
   if (target) onTarget(target);

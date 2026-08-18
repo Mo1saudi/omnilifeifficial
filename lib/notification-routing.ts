@@ -3,6 +3,10 @@ export type OmniNotificationTarget = {
   id: string;
 };
 
+export function supportsNativeNotifications(platform: string) {
+  return platform === "android" || platform === "ios";
+}
+
 export function buildOmniNotificationRoute(target: OmniNotificationTarget) {
   const params = new URLSearchParams({ screen: target.kind === "task" ? "tasks" : "habits", targetId: target.id });
   return `/?${params.toString()}`;

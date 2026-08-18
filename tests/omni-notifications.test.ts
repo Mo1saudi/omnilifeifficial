@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildOmniNotificationRoute, parseOmniNotificationTarget } from "../lib/notification-routing";
+import { buildOmniNotificationRoute, parseOmniNotificationTarget, supportsNativeNotifications } from "../lib/notification-routing";
 
 describe("OMNI LIFE notification routing", () => {
   it("creates a target route for a task reminder", () => {
@@ -11,5 +11,11 @@ describe("OMNI LIFE notification routing", () => {
     expect(parseOmniNotificationTarget({ target: { kind: "habit", id: "habit-2" } })).toEqual({ kind: "habit", id: "habit-2" });
     expect(parseOmniNotificationTarget({ target: { kind: "finance", id: "item-1" } })).toBeNull();
     expect(parseOmniNotificationTarget({ target: { kind: "task", id: "" } })).toBeNull();
+  });
+
+  it("does not enable native notification APIs in the web preview", () => {
+    expect(supportsNativeNotifications("web")).toBe(false);
+    expect(supportsNativeNotifications("android")).toBe(true);
+    expect(supportsNativeNotifications("ios")).toBe(true);
   });
 });

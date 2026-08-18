@@ -15,3 +15,5 @@
 - [x] Validate notification helper behavior and the redesigned core task-and-habit flows.
 - [x] Replace the temporary brand mark with the provided OMNI LIFE logo and update the app display name.
 - [x] Optimize the OMNI LIFE logo assets below the checkpoint media-size limit without changing the brand identity.
+- [x] Restore the development preview after the reported maintenance placeholder screen.
+- [x] Guard native notification-response APIs so the web preview cannot invoke unavailable Expo notification methods.
