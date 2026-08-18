@@ -19,3 +19,5 @@
 - [x] Guard native notification-response APIs so the web preview cannot invoke unavailable Expo notification methods.
 - [x] Elevate the bottom tab bar above phone system controls and safe-area obstruction.
 - [x] Add a consistent back action to every secondary OMNI LIFE page.
+- [x] Order the bottom tabs from right to left in Arabic mode.
+- [x] Add a dedicated Settings tab exposing the app’s administration preferences.

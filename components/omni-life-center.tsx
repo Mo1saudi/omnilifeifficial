@@ -21,11 +21,12 @@ import { FixedBackControl } from "@/components/fixed-back-control";
 import { FocusedDashboard } from "@/components/home/focused-dashboard";
 import { NotificationControlPanel } from "@/components/notification-control-panel";
 import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
+import { SettingsView } from "@/components/settings-view";
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
 import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
 
-type Screen = "dashboard" | "tasks" | "habits" | "finance" | "advisor" | "notifications";
+type Screen = "dashboard" | "tasks" | "habits" | "finance" | "advisor" | "settings" | "notifications";
 type Energy = "high" | "medium" | "low";
 type ComposerType = "task" | "habit" | "idea" | "contact" | "transaction" | null;
 
@@ -154,6 +155,8 @@ export function OmniLifeCenter() {
   const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [isArabic, setIsArabic] = useState(true);
+  const [hapticsEnabled, setHapticsEnabled] = useState(true);
+  const [dailyBriefingEnabled, setDailyBriefingEnabled] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const water = 2100;
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
@@ -234,7 +237,7 @@ export function OmniLifeCenter() {
   };
 
   const toggleTask = (id: string) => {
-    if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (hapticsEnabled && Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setTasks((current) => current.map((task) => task.id === id ? { ...task, done: !task.done } : task));
     setToast(t("تم تحديث حالة المهمة.", "Task status updated."));
   };
@@ -248,7 +251,7 @@ export function OmniLifeCenter() {
 
   const completeHabit = (id: string) => {
     if (completedHabitIds.includes(id)) return;
-    if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (hapticsEnabled && Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setCompletedHabitIds((current) => [...current, id]);
     setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, streak: habit.streak + 1, emergency: false } : habit));
     setToast(t("رائع، زادت سلسلة الالتزام اليومية.", "Great work — your streak grew."));
@@ -307,6 +310,7 @@ export function OmniLifeCenter() {
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setComposer("habit")} />
     : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   const navItems: { key: Exclude<Screen, "notifications">; label: string; icon: any }[] = [
@@ -315,6 +319,7 @@ export function OmniLifeCenter() {
     { key: "habits", label: t("العادات", "Habits"), icon: "local-fire-department" },
     { key: "finance", label: t("المال", "Money"), icon: "account-balance-wallet" },
     { key: "advisor", label: t("المستشار", "Advisor"), icon: "psychology" },
+    { key: "settings", label: t("إعدادات", "Settings"), icon: "settings" },
   ];
   const tabBottomInset = Math.max(insets.bottom, 14);
 
@@ -344,7 +349,7 @@ export function OmniLifeCenter() {
         {screen !== "dashboard" ? <FixedBackControl isArabic={isArabic} showAboveTabs={screen !== "notifications"} label={t("رجوع", "Back")} onPress={() => setScreen("dashboard")} /> : null}
 
         {screen !== "notifications" ? <View style={[styles.tabBar, { paddingBottom: tabBottomInset, minHeight: 59 + tabBottomInset }]}>
-          {navItems.map((item) => {
+          {(isArabic ? [...navItems].reverse() : navItems).map((item) => {
             const active = screen === item.key;
             return <Pressable key={item.key} onPress={() => setScreen(item.key)} style={({ pressed }) => [styles.navItem, active && styles.navItemActive, pressed && styles.pressed]}>
               <Icon name={item.icon} size={20} color={active ? palette.cyan : palette.muted} />
