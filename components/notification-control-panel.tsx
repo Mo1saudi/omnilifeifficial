@@ -2,6 +2,7 @@ import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { NativeDateTimePicker } from "@/components/native-date-time-picker";
 import { configureOmniNotificationChannel, requestOmniNotificationPermissions, scheduleHighPriorityNotification, sendInstantHighPriorityNotification } from "@/lib/omni-notifications";
 
 type Props = { t: (ar: string, en: string) => string; onStatus: (message: string) => void };
@@ -10,6 +11,7 @@ const colors = { cyan: "#38D8FF", emerald: "#4FE1A8", muted: "#91A4B9", card: "#
 
 export function NotificationControlPanel({ t, onStatus }: Props) {
   const [busy, setBusy] = useState(false);
+  const [habitReminderAt, setHabitReminderAt] = useState(() => new Date(Date.now() + 5 * 60 * 1000));
 
   const perform = async (action: () => Promise<string>) => {
     setBusy(true);
@@ -38,12 +40,15 @@ export function NotificationControlPanel({ t, onStatus }: Props) {
   });
 
   const scheduleHabitAlert = () => perform(async () => {
+    if (habitReminderAt.getTime() <= Date.now()) {
+      return t("اختر موعدًا مستقبليًا للتذكير.", "Choose a future time for the reminder.");
+    }
     const identifier = await scheduleHighPriorityNotification({
       title: t("OMNI LIFE · تذكير عادة", "OMNI LIFE · Habit reminder"),
-      body: t("بعد 5 دقائق: مشي الصباح", "In five minutes: morning walk"),
+      body: t("موعد العادة المحدد: مشي الصباح", "Your scheduled habit: morning walk"),
       target: { kind: "habit", id: "h1" },
-    }, new Date(Date.now() + 5 * 60 * 1000));
-    return identifier ? t("تمت جدولة تذكير العادة بعد 5 دقائق.", "Habit reminder scheduled for five minutes from now.") : t("فعّل الإذن أولًا لجدولة التذكير.", "Enable permission before scheduling the reminder.");
+    }, habitReminderAt);
+    return identifier ? t("تمت جدولة تذكير العادة في الموعد الذي اخترته.", "Habit reminder scheduled for your selected time.") : t("فعّل الإذن أولًا لجدولة التذكير.", "Enable permission before scheduling the reminder.");
   });
 
   return <View style={styles.card}>
@@ -51,7 +56,12 @@ export function NotificationControlPanel({ t, onStatus }: Props) {
     <View style={styles.actions}>
       <Control label={t("تفعيل الإذن", "Enable alerts")} icon="notifications-active" onPress={requestAccess} disabled={busy} />
       <Control label={t("مهمة الآن", "Task now")} icon="bolt" onPress={sendTaskAlert} disabled={busy} tone="emerald" />
-      <Control label={t("عادة بعد 5 د", "Habit in 5m")} icon="schedule" onPress={scheduleHabitAlert} disabled={busy} />
+    </View>
+    <View style={styles.scheduleBox}>
+      <Text style={styles.scheduleTitle}>{t("موعد تذكير العادة", "Habit reminder schedule")}</Text>
+      <NativeDateTimePicker label={t("التاريخ", "Date")} value={habitReminderAt} mode="date" onChange={setHabitReminderAt} minimumDate={new Date()} isArabic />
+      <NativeDateTimePicker label={t("الوقت", "Time")} value={habitReminderAt} mode="time" onChange={setHabitReminderAt} isArabic />
+      <Control label={t("جدولة التذكير", "Schedule reminder")} icon="schedule" onPress={scheduleHabitAlert} disabled={busy} />
     </View>
   </View>;
 }
@@ -67,6 +77,8 @@ const styles = StyleSheet.create({
   title: { color: colors.ink, fontSize: 13, fontWeight: "900" },
   caption: { color: colors.muted, fontSize: 10, lineHeight: 14, marginTop: 2 },
   actions: { flexDirection: "row", gap: 6 },
+  scheduleBox: { gap: 10, padding: 10, borderRadius: 12, backgroundColor: "rgba(56,216,255,0.05)", borderWidth: 1, borderColor: "rgba(56,216,255,0.18)" },
+  scheduleTitle: { color: colors.ink, fontSize: 11, fontWeight: "900", textAlign: "right" },
   button: { flex: 1, minHeight: 33, paddingHorizontal: 5, borderRadius: 9, borderWidth: 1, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 3 },
   buttonText: { fontSize: 9, fontWeight: "900" },
   pressed: { opacity: 0.65, transform: [{ scale: 0.98 }] },

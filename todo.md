@@ -55,3 +55,8 @@
 - [x] Require verified full name, birth date, and email before issuing a Telegram one-time password-reset code.
 - [x] Add clear Arabic instructions explaining Telegram linking, bot commands, and secure password recovery.
 - [x] Deliver all Telegram recovery guidance and verification prompts inside the bot conversation rather than in the mobile application.
+- [ ] Fix valid YYYY-MM-DD birth dates being rejected in the Telegram recovery conversation.
+- [ ] Document the temporary-code recovery journey from Telegram to setting a new password in OMNI LIFE.
+- [ ] Show a Reset Password button after Telegram Start and begin identity verification when pressed.
+- [ ] Register Start and Reset Password commands so they appear when the user types / in Telegram chat.
+- [x] Replace manual scheduling date and time inputs with calendar and clock-style pickers across OMNI LIFE.

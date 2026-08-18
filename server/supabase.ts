@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
 
 import { OMNI_ADMIN_EMAIL } from "../shared/admin-access";
+import { parseBirthDateInput } from "../shared/telegram-recovery-input";
 
 type ProfileRow = {
   id: string;
@@ -84,12 +85,6 @@ function normalizeName(name: string) {
     .replace(/\s+/g, " ")
     .trim()
     .toLocaleLowerCase();
-}
-
-function isValidBirthDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed < new Date();
 }
 
 function isValidEmail(value: string) {
@@ -260,12 +255,22 @@ async function getTelegramBotUsername() {
   return body.result.username;
 }
 
-async function sendTelegramMessage(chatId: string | number, text: string) {
+const recoveryKeyboard = {
+  keyboard: [[{ text: "🔐 Reset Password" }]],
+  resize_keyboard: true,
+  input_field_placeholder: "اختر Reset Password أو اكتب /reset_password",
+};
+
+async function sendTelegramMessage(chatId: string | number, text: string, options?: { showRecoveryButton?: boolean }) {
   if (!telegramBotToken) throw new Error("Telegram bot configuration is unavailable.");
   const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text }),
+    body: JSON.stringify({
+      chat_id: chatId,
+      text,
+      ...(options?.showRecoveryButton ? { reply_markup: recoveryKeyboard } : {}),
+    }),
   });
   const body = await response.json() as { ok?: boolean };
   if (!response.ok || !body.ok) throw new Error("Unable to deliver the Telegram message.");
@@ -353,9 +358,9 @@ async function continueTelegramRecoveryConversation(chatId: string | number, tex
   }
 
   if (session.state === "awaiting_birth_date") {
-    const birthDate = text.trim();
-    if (!isValidBirthDate(birthDate)) {
-      await sendTelegramMessage(chatId, "صيغة تاريخ الميلاد غير صحيحة. استخدم YYYY-MM-DD، مثال: 1995-06-14.");
+    const birthDate = parseBirthDateInput(text);
+    if (!birthDate) {
+      await sendTelegramMessage(chatId, "تاريخ الميلاد غير صالح. اكتب تاريخًا حقيقيًا بصيغة YYYY-MM-DD، مثال: 1995-06-14. نقبل الأرقام العربية أيضًا مثل ١٩٩٥-٠٦-١٤.");
       return true;
     }
     await supabase.from("telegram_recovery_sessions").update({
@@ -510,11 +515,11 @@ export async function handleTelegramUpdate(update: unknown) {
     const linked = await consumeTelegramLinkChallenge(startMatch[1].toUpperCase(), chatId);
     await sendTelegramMessage(chatId, linked
       ? "تم ربط Telegram بحساب OMNI LIFE. يمكنك الآن استعادة كلمة السر من هنا أو من التطبيق."
-      : "رمز الربط غير صالح أو انتهت صلاحيته. أنشئ رمزًا جديدًا من تطبيق OMNI LIFE.");
+      : "رمز الربط غير صالح أو انتهت صلاحيته. أنشئ رمزًا جديدًا من تطبيق OMNI LIFE.", { showRecoveryButton: linked });
     return;
   }
   if (/^\/(?:start|help)(?:@\w+)?$/i.test(text)) {
-    await sendTelegramMessage(chatId, botUsageGuide);
+    await sendTelegramMessage(chatId, botUsageGuide, { showRecoveryButton: true });
     return;
   }
   if (/^\/cancel(?:@\w+)?$/i.test(text)) {
@@ -522,12 +527,12 @@ export async function handleTelegramUpdate(update: unknown) {
     await sendTelegramMessage(chatId, "تم إلغاء عملية استعادة كلمة السر. أرسل /reset_password عندما تكون مستعدًا.");
     return;
   }
-  if (/^\/reset_password(?:@\w+)?$/i.test(text)) {
+  if (/^(?:\/reset_password(?:@\w+)?|🔐?\s*reset password)$/i.test(text)) {
     await startTelegramRecoveryConversation(chatId);
     return;
   }
   if (await continueTelegramRecoveryConversation(chatId, text)) return;
-  await sendTelegramMessage(chatId, botUsageGuide);
+  await sendTelegramMessage(chatId, botUsageGuide, { showRecoveryButton: true });
 }
 
 export function getTelegramWebhookSecret() {
@@ -557,4 +562,20 @@ export async function configureTelegramWebhook(webhookUrl: string) {
   });
   const body = await response.json() as { ok?: boolean; description?: string };
   if (!response.ok || !body.ok) throw new Error(body.description || "Unable to configure the Telegram webhook.");
+}
+
+export async function configureTelegramBotCommands() {
+  if (!telegramBotToken) throw new Error("Telegram bot configuration is unavailable.");
+  const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/setMyCommands`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      commands: [
+        { command: "start", description: "Start OMNI LIFE bot" },
+        { command: "reset_password", description: "Reset your password" },
+      ],
+    }),
+  });
+  const body = await response.json() as { ok?: boolean; description?: string };
+  if (!response.ok || !body.ok) throw new Error(body.description || "Unable to configure Telegram bot commands.");
 }
