@@ -49,7 +49,7 @@
 - [x] Add a Telegram-assisted password-reset flow using one-time reset links or codes rather than password retrieval.
 - [x] Validate data protection, account recovery, and external integration behavior end to end.
 - [x] Add secure Telegram account linking for Supabase-authenticated users.
-- [ ] Review and approve Row Level Security policies for the pre-existing public Supabase tables before enabling RLS globally.
+- [x] Review and approve Row Level Security policies for the pre-existing public Supabase tables before enabling RLS globally.
 - [ ] Perform a safe end-to-end Telegram linking test with a designated real OMNI LIFE account.
 - [ ] Perform a one-time Telegram password-recovery test and verify the account remains accessible.
 - [x] Require verified full name, birth date, and email before issuing a Telegram one-time password-reset code.
@@ -76,6 +76,10 @@
 - [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
 - [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.
+- [x] Review existing Supabase RLS policies, grants, and table ownership for legacy profile and Telegram recovery tables.
+- [x] Enable least-privilege RLS policies for legacy Supabase tables while retaining secure server-role account and Telegram flows.
+- [x] Validate RLS enforcement and OMNI LIFE authentication and Telegram recovery compatibility before release.
+- [x] Reduce avoidable OMNI LIFE release and startup overhead without weakening security or removing required functionality.
 - [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
 - [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.
