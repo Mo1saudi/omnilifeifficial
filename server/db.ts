@@ -1,6 +1,6 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { adminAuditLogs, manualProfiles, type AdminAuditLog, type InsertAdminAuditLog, type InsertManualProfile, type ManualProfile, InsertUser, users } from "../drizzle/schema";
+import { adminAuditLogs, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, type AdminAuditLog, type InsertAdminAuditLog, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -124,4 +124,88 @@ export async function createManualProfile(input: InsertManualProfile) {
   const created = await db.select().from(manualProfiles).where(eq(manualProfiles.id, Number(id))).limit(1);
   if (!created[0]) throw new Error("Manual profile was not created");
   return created[0];
+}
+
+export type NotificationAudience = "all_opted_in" | "manual_users" | "oauth_users";
+export type NotificationCampaignStatus = "draft" | "scheduled" | "sending" | "sent" | "failed" | "cancelled";
+
+export async function upsertNotificationDevice(input: Omit<InsertNotificationDevice, "id" | "createdAt" | "updatedAt" | "lastSeenAt">) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for device registration");
+  await database.insert(notificationDevices).values({ ...input, lastSeenAt: new Date() }).onDuplicateKeyUpdate({
+    set: {
+      userId: input.userId ?? null,
+      manualEmail: input.manualEmail?.toLowerCase() ?? null,
+      platform: input.platform,
+      optedIn: input.optedIn,
+      active: true,
+      lastSeenAt: new Date(),
+    },
+  });
+  const row = await database.select().from(notificationDevices).where(eq(notificationDevices.expoPushToken, input.expoPushToken)).limit(1);
+  if (!row[0]) throw new Error("Device registration was not saved");
+  return row[0];
+}
+
+export async function setNotificationDeviceOptIn(expoPushToken: string, optedIn: boolean) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for device preferences");
+  await database.update(notificationDevices).set({ optedIn, active: optedIn, lastSeenAt: new Date() }).where(eq(notificationDevices.expoPushToken, expoPushToken));
+}
+
+export async function listActiveNotificationDevices(audience: NotificationAudience) {
+  const database = await getDb();
+  if (!database) return [];
+  const base = and(eq(notificationDevices.active, true), eq(notificationDevices.optedIn, true));
+  const filter = audience === "manual_users" ? and(base, isNotNull(notificationDevices.manualEmail)) : audience === "oauth_users" ? and(base, isNotNull(notificationDevices.userId), isNull(notificationDevices.manualEmail)) : base;
+  return database.select().from(notificationDevices).where(filter);
+}
+
+export async function deactivateNotificationDevice(id: number) {
+  const database = await getDb();
+  if (!database) return;
+  await database.update(notificationDevices).set({ active: false }).where(eq(notificationDevices.id, id));
+}
+
+export async function createNotificationCampaign(input: Omit<InsertNotificationCampaign, "id" | "createdAt" | "updatedAt">) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for notification campaigns");
+  const result = await database.insert(notificationCampaigns).values(input);
+  const rows = await database.select().from(notificationCampaigns).where(eq(notificationCampaigns.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Campaign was not created");
+  return rows[0];
+}
+
+export async function getNotificationCampaign(id: number) {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(notificationCampaigns).where(eq(notificationCampaigns.id, id)).limit(1);
+  return rows[0];
+}
+
+export async function getNotificationCampaignByTaskUid(taskUid: string) {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(notificationCampaigns).where(eq(notificationCampaigns.scheduleCronTaskUid, taskUid)).limit(1);
+  return rows[0];
+}
+
+export async function listNotificationCampaigns(limit = 20) {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(notificationCampaigns).orderBy(desc(notificationCampaigns.createdAt)).limit(limit);
+}
+
+export async function updateNotificationCampaign(id: number, values: Partial<Pick<InsertNotificationCampaign, "status" | "scheduledAt" | "scheduleCronTaskUid" | "sentAt">>) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for notification campaigns");
+  await database.update(notificationCampaigns).set(values).where(eq(notificationCampaigns.id, id));
+}
+
+export async function createNotificationCampaignDelivery(input: { campaignId: number; deviceId: number; expoTicketId?: string | null; status: "queued" | "accepted" | "failed" | "invalid_token"; error?: string | null }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for notification deliveries");
+  await database.insert(notificationCampaignDeliveries).values(input).onDuplicateKeyUpdate({
+    set: { expoTicketId: input.expoTicketId ?? null, status: input.status, error: input.error ?? null },
+  });
 }

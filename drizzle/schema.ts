@@ -1,4 +1,4 @@
-import { date, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { boolean, date, index, int, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -53,3 +53,59 @@ export const manualProfiles = mysqlTable("manual_profiles", {
 
 export type ManualProfile = typeof manualProfiles.$inferSelect;
 export type InsertManualProfile = typeof manualProfiles.$inferInsert;
+
+export const notificationDevices = mysqlTable("notification_devices", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId"),
+  manualEmail: varchar("manualEmail", { length: 320 }),
+  expoPushToken: varchar("expoPushToken", { length: 255 }).notNull(),
+  platform: varchar("platform", { length: 16 }).notNull(),
+  optedIn: boolean("optedIn").default(true).notNull(),
+  active: boolean("active").default(true).notNull(),
+  lastSeenAt: timestamp("lastSeenAt").defaultNow().notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [
+  uniqueIndex("notification_devices_token_unique").on(table.expoPushToken),
+  index("notification_devices_active_idx").on(table.active, table.optedIn),
+]);
+
+export type NotificationDevice = typeof notificationDevices.$inferSelect;
+export type InsertNotificationDevice = typeof notificationDevices.$inferInsert;
+
+export const notificationCampaigns = mysqlTable("notification_campaigns", {
+  id: int("id").autoincrement().primaryKey(),
+  createdByUserId: int("createdByUserId").notNull(),
+  title: varchar("title", { length: 120 }).notNull(),
+  body: varchar("body", { length: 500 }).notNull(),
+  category: mysqlEnum("category", ["announcement", "promotion", "usage_tip", "rating_reminder", "habit_tip", "task_tip"]).notNull(),
+  audience: mysqlEnum("audience", ["all_opted_in", "manual_users", "oauth_users"]).default("all_opted_in").notNull(),
+  status: mysqlEnum("status", ["draft", "scheduled", "sending", "sent", "failed", "cancelled"]).default("draft").notNull(),
+  scheduledAt: timestamp("scheduledAt"),
+  scheduleCronTaskUid: varchar("scheduleCronTaskUid", { length: 65 }),
+  sentAt: timestamp("sentAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [
+  uniqueIndex("notification_campaigns_task_uid_unique").on(table.scheduleCronTaskUid),
+  index("notification_campaigns_status_idx").on(table.status, table.scheduledAt),
+]);
+
+export type NotificationCampaign = typeof notificationCampaigns.$inferSelect;
+export type InsertNotificationCampaign = typeof notificationCampaigns.$inferInsert;
+
+export const notificationCampaignDeliveries = mysqlTable("notification_campaign_deliveries", {
+  id: int("id").autoincrement().primaryKey(),
+  campaignId: int("campaignId").notNull(),
+  deviceId: int("deviceId").notNull(),
+  expoTicketId: varchar("expoTicketId", { length: 80 }),
+  status: mysqlEnum("status", ["queued", "accepted", "failed", "invalid_token"]).default("queued").notNull(),
+  error: text("error"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [
+  uniqueIndex("notification_campaign_delivery_unique").on(table.campaignId, table.deviceId),
+  index("notification_campaign_deliveries_campaign_idx").on(table.campaignId, table.status),
+]);
+
+export type NotificationCampaignDelivery = typeof notificationCampaignDeliveries.$inferSelect;

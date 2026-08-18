@@ -30,6 +30,7 @@ import { isAuthorizedOmniAdmin } from "@/lib/admin-access";
 import { clearManualProfile, loadManualProfile, loadWelcomeSeen, markWelcomeSeen, saveManualProfile, type ManualProfileSession } from "@/lib/manual-session";
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
 import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
+import { registerOmniRemotePushDevice } from "@/lib/omni-remote-push";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
 import { startOAuthLogin } from "@/constants/oauth";
 import { trpc } from "@/lib/trpc";
@@ -197,10 +198,14 @@ export function OmniLifeCenter() {
 
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const unreadCount = notifications.filter((item) => !item.read).length;
-  const isAdmin = isAuthorizedOmniAdmin(user?.email);
+  const adminEmail = user?.email ?? manualProfile?.email ?? null;
+  const isAdmin = isAuthorizedOmniAdmin(adminEmail);
   const wheelAverage = Math.round(Object.values(wheel).reduce((sum, value) => sum + value, 0) / Object.keys(wheel).length);
   const auditQuery = trpc.admin.audit.list.useQuery(undefined, { enabled: isAdmin });
   const recordAuditMutation = trpc.admin.audit.record.useMutation({ onSuccess: () => { void auditQuery.refetch(); } });
+  const registerRemoteDeviceMutation = trpc.notifications.registerDevice.useMutation();
+  const campaignQuery = trpc.admin.campaigns.list.useQuery(undefined, { enabled: isAdmin });
+  const createCampaignMutation = trpc.admin.campaigns.create.useMutation({ onSuccess: () => { void campaignQuery.refetch(); void auditQuery.refetch(); } });
 
   const recordAdminAction = async (action: string, targetType: string, targetId: string | undefined, details: string) => {
     if (!isAdmin) return false;
@@ -241,6 +246,18 @@ export function OmniLifeCenter() {
     setToast(t("تم تنفيذ الإجراء الجماعي وتسجيله.", "Bulk action completed and recorded."));
   };
 
+  const handleCreateCampaign = async (input: { title: string; body: string; category: "announcement" | "promotion" | "usage_tip" | "rating_reminder" | "habit_tip" | "task_tip"; audience: "all_opted_in" | "manual_users" | "oauth_users"; delivery: "send_now" | "schedule"; scheduledAt?: Date }) => {
+    if (!isAdmin) return;
+    try {
+      const result = await createCampaignMutation.mutateAsync(input);
+      const scheduled = input.delivery === "schedule";
+      setToast(scheduled ? t("تمت جدولة الحملة للأجهزة المشتركة في الإشعارات.", "Campaign scheduled for opted-in devices.") : t("تم إرسال الحملة للأجهزة المسجّلة والموافقة على الإشعارات.", "Campaign submitted to registered, opted-in devices."));
+    } catch (error) {
+      setToast(t("تعذر إنشاء الحملة. تحقق من إعدادات الإشعارات والموعد.", "The campaign could not be created. Verify push setup and the schedule."));
+      console.warn("[Campaign] Create failed", error);
+    }
+  };
+
   const handleLogout = async () => {
     await clearManualProfile();
     setManualProfile(null);
@@ -275,6 +292,13 @@ export function OmniLifeCenter() {
       setManualReady(true);
     });
   }, []);
+
+  useEffect(() => {
+    if (!manualReady || (!manualProfile && !isAuthenticated)) return;
+    void registerOmniRemotePushDevice((registration) => registerRemoteDeviceMutation.mutateAsync(registration)).catch((error) => {
+      console.warn("[RemotePush] Device registration deferred", error);
+    });
+  }, [isAuthenticated, manualProfile, manualReady, registerRemoteDeviceMutation]);
 
   useEffect(() => {
     if (!toast) return;
@@ -418,7 +442,7 @@ export function OmniLifeCenter() {
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setComposer("habit")} />
     : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={user?.email ?? manualProfile?.email ?? null} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   const navItems: { key: Exclude<Screen, "notifications">; label: string; icon: any }[] = [

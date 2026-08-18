@@ -36,6 +36,7 @@ const env = {
   scheme: schemeFromBundleId,
   iosBundleId: bundleId,
   androidPackage: bundleId,
+  easProjectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? "",
 };
 
 const config: ExpoConfig = {
@@ -45,6 +46,11 @@ const config: ExpoConfig = {
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
+  extra: {
+    eas: {
+      projectId: env.easProjectId,
+    },
+  },
   userInterfaceStyle: "automatic",
   newArchEnabled: true,
   ios: {

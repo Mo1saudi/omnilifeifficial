@@ -62,3 +62,8 @@
 - [x] Replace manual scheduling date and time inputs with calendar and clock-style pickers across OMNI LIFE.
 - [x] Restore the reported development-server outage and verify the preview responds.
 - [x] Add one-time, daily, and weekly recurrence options for habit reminders at the user-selected time.
+- [x] Add an administrator campaign center for announcements, promotional notices, usage tips, and app-rating reminders.
+- [x] Add audience controls, permission-aware delivery, campaign audit logging, and peak-hour scheduling safeguards for administrator notifications.
+- [x] Restrict notification campaign administration to mohamedseo2002@gmail.com.
+- [x] Build the selected full remote push campaign workflow with opted-in device-token registration and scheduled delivery.
+- [ ] Configure FCM and APNs credentials in Expo, then build and test OMNI LIFE on a physical Android or iOS device for live remote push delivery.

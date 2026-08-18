@@ -1,12 +1,15 @@
 import { COOKIE_NAME } from "../shared/const.js";
 import { isAuthorizedOmniAdmin } from "../shared/admin-access.js";
 import { getSessionCookieOptions } from "./_core/cookies";
+import { parse as parseCookie } from "cookie";
+import { createHeartbeatJob } from "./_core/heartbeat";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { scryptSync, timingSafeEqual } from "crypto";
 import * as db from "./db";
+import { dispatchNotificationCampaign } from "./notification-campaign-service";
 import { manualLoginSchema, manualRegistrationSchema, telegramPasswordResetConfirmationSchema, telegramPasswordResetRequestSchema } from "../shared/manual-profile-validation.js";
 import * as supabase from "./supabase";
 
@@ -16,6 +19,19 @@ const omniAdminProcedure = publicProcedure.use(({ ctx, next }) => {
   }
   return next();
 });
+
+const campaignInputSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  body: z.string().trim().min(3).max(500),
+  category: z.enum(["announcement", "promotion", "usage_tip", "rating_reminder", "habit_tip", "task_tip"]),
+  audience: z.enum(["all_opted_in", "manual_users", "oauth_users"]),
+  delivery: z.enum(["send_now", "schedule"]),
+  scheduledAt: z.date().optional(),
+});
+
+function campaignCron(scheduledAt: Date) {
+  return `0 ${scheduledAt.getUTCMinutes()} ${scheduledAt.getUTCHours()} ${scheduledAt.getUTCDate()} ${scheduledAt.getUTCMonth() + 1} *`;
+}
 
 function matchesLegacyManualPassword(pin: string, pinSalt: string, pinHash: string) {
   const expected = Buffer.from(pinHash, "hex");
@@ -94,6 +110,28 @@ export const appRouter = router({
       }
     }),
   }),
+  notifications: router({
+    registerDevice: publicProcedure.input(z.object({
+      expoPushToken: z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/, "Invalid Expo push token."),
+      platform: z.enum(["ios", "android"]),
+      optedIn: z.boolean(),
+    })).mutation(async ({ ctx, input }) => {
+      if (!ctx.user?.id && !ctx.manualUserEmail) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in before registering this device." });
+      return db.upsertNotificationDevice({
+        userId: ctx.user?.id ?? ctx.manualUserId ?? null,
+        manualEmail: ctx.manualUserEmail ?? ctx.user?.email ?? null,
+        expoPushToken: input.expoPushToken,
+        platform: input.platform,
+        optedIn: input.optedIn,
+        active: input.optedIn,
+      });
+    }),
+    setDeviceOptIn: publicProcedure.input(z.object({ expoPushToken: z.string().min(20), optedIn: z.boolean() })).mutation(async ({ ctx, input }) => {
+      if (!ctx.user?.id && !ctx.manualUserEmail) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in before updating notification preferences." });
+      await db.setNotificationDeviceOptIn(input.expoPushToken, input.optedIn);
+      return { success: true } as const;
+    }),
+  }),
   admin: router({
     audit: router({
       list: omniAdminProcedure.input(z.object({ limit: z.number().int().min(1).max(100).optional() }).optional()).query(({ input }) => db.listAdminAuditLogs(input?.limit ?? 30)),
@@ -101,6 +139,33 @@ export const appRouter = router({
         const actorUserId = ctx.user?.id ?? ctx.manualUserId;
         if (!actorUserId) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator audit identity is unavailable." });
         return db.createAdminAuditLog({ actorUserId, ...input });
+      }),
+    }),
+    campaigns: router({
+      list: omniAdminProcedure.input(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional()).query(({ input }) => db.listNotificationCampaigns(input?.limit ?? 20)),
+      create: omniAdminProcedure.input(campaignInputSchema).mutation(async ({ ctx, input }) => {
+        const actorUserId = ctx.user?.id ?? ctx.manualUserId;
+        if (!actorUserId) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator campaign identity is unavailable." });
+        if (input.delivery === "schedule" && (!input.scheduledAt || input.scheduledAt.getTime() <= Date.now())) throw new TRPCError({ code: "BAD_REQUEST", message: "A future schedule time is required." });
+        const campaign = await db.createNotificationCampaign({
+          createdByUserId: actorUserId,
+          title: input.title,
+          body: input.body,
+          category: input.category,
+          audience: input.audience,
+          status: input.delivery === "schedule" ? "scheduled" : "draft",
+          scheduledAt: input.delivery === "schedule" ? input.scheduledAt! : null,
+        });
+        if (input.delivery === "schedule") {
+          const session = parseCookie(ctx.req.headers.cookie ?? "")[COOKIE_NAME] ?? "";
+          const job = await createHeartbeatJob({ name: `omni-campaign-${campaign.id}`, cron: campaignCron(input.scheduledAt!), path: "/api/scheduled/notification-campaign", payload: { campaignId: campaign.id }, description: `OMNI LIFE campaign ${campaign.id}` }, session);
+          await db.updateNotificationCampaign(campaign.id, { scheduleCronTaskUid: job.taskUid });
+          await db.createAdminAuditLog({ actorUserId, action: "schedule_notification_campaign", targetType: "campaign", targetId: String(campaign.id), details: `${input.category}:${input.audience}` });
+          return { ...campaign, scheduleCronTaskUid: job.taskUid };
+        }
+        const delivery = await dispatchNotificationCampaign(campaign.id);
+        await db.createAdminAuditLog({ actorUserId, action: "send_notification_campaign", targetType: "campaign", targetId: String(campaign.id), details: `${input.category}:${input.audience}:${delivery.accepted}` });
+        return { ...campaign, delivery };
       }),
     }),
   }),

@@ -22,6 +22,13 @@
       "when": 1787080898756,
       "tag": "0002_brown_stryfe",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1787091167409,
+      "tag": "0003_thankful_white_tiger",
+      "breakpoints": true
     }
   ]
 }

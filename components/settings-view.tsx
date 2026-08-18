@@ -1,5 +1,8 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+
+import { NativeDateTimePicker } from "@/components/native-date-time-picker";
 
 export type AdminTaskAction = "toggle" | "delete";
 export type AdminHabitAction = "toggle" | "delete";
@@ -8,6 +11,10 @@ export type AdminBulkAction = "complete_all_tasks" | "reopen_all_tasks" | "compl
 type AdminTask = { id: string; title: string; done: boolean };
 type AdminHabit = { id: string; title: string; complete: boolean };
 type AuditEntry = { id: number; action: string; targetType: string; targetId: string | null; details: string | null; createdAt: Date | string };
+type CampaignCategory = "announcement" | "promotion" | "usage_tip" | "rating_reminder" | "habit_tip" | "task_tip";
+type CampaignAudience = "all_opted_in" | "manual_users" | "oauth_users";
+type CampaignDelivery = "send_now" | "schedule";
+type Campaign = { id: number; title: string; body: string; category: CampaignCategory; audience: CampaignAudience; status: string; scheduledAt: Date | string | null; sentAt: Date | string | null; createdAt: Date | string };
 
 type SettingsViewProps = {
   isArabic: boolean;
@@ -31,11 +38,14 @@ type SettingsViewProps = {
   onAdminTaskAction: (id: string, action: AdminTaskAction) => void;
   onAdminHabitAction: (id: string, action: AdminHabitAction) => void;
   onAdminBulkAction: (action: AdminBulkAction) => void;
+  campaigns: Campaign[];
+  campaignBusy: boolean;
+  onCreateCampaign: (input: { title: string; body: string; category: CampaignCategory; audience: CampaignAudience; delivery: CampaignDelivery; scheduledAt?: Date }) => void;
 };
 
 const colors = { canvas: "#07111F", card: "#101F33", cyan: "#38D8FF", emerald: "#4FE1A8", warning: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9", border: "#1C3B56" };
 
-export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onOpenNotifications, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction }: SettingsViewProps) {
+export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onOpenNotifications, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign }: SettingsViewProps) {
   return <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
     <View style={styles.hero}><View style={styles.heroIcon}><MaterialIcons name="settings" size={23} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.title}>{t("الإعدادات والإدارة", "Settings & administration")}</Text><Text style={styles.subtitle}>{t("خصص الإيقاع والتنبيهات وتجربة OMNI LIFE.", "Personalize your rhythm, alerts, and OMNI LIFE experience.")}</Text></View></View>
 
@@ -58,6 +68,9 @@ export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t
       {adminTasks.map((task) => <AdminItem key={task.id} title={task.title} status={task.done ? t("مكتملة", "Done") : t("قيد التنفيذ", "Active")} primaryLabel={task.done ? t("إعادة فتح", "Reopen") : t("إكمال", "Complete")} primaryIcon={task.done ? "restart-alt" : "check"} onPrimary={() => onAdminTaskAction(task.id, "toggle")} onDelete={() => onAdminTaskAction(task.id, "delete")} disabled={adminBusy} />)}
       <Text style={styles.managerTitle}>{t("إدارة العادات", "Manage habits")}</Text>
       {adminHabits.map((habit) => <AdminItem key={habit.id} title={habit.title} status={habit.complete ? t("منجزة اليوم", "Done today") : t("بانتظار الإنجاز", "Pending")} primaryLabel={habit.complete ? t("إلغاء الإنجاز", "Undo") : t("إنجاز", "Complete")} primaryIcon={habit.complete ? "restart-alt" : "check"} onPrimary={() => onAdminHabitAction(habit.id, "toggle")} onDelete={() => onAdminHabitAction(habit.id, "delete")} disabled={adminBusy} />)}
+      <CampaignComposer isArabic={isArabic} t={t} busy={campaignBusy} onCreate={onCreateCampaign} />
+      <Text style={styles.managerTitle}>{t("آخر الحملات", "Recent campaigns")}</Text>
+      {campaigns.length === 0 ? <Text style={styles.auditEmpty}>{t("لا توجد حملات مرسلة أو مجدولة بعد.", "No sent or scheduled campaigns yet.")}</Text> : campaigns.slice(0, 6).map((campaign) => <View key={campaign.id} style={styles.campaignRow}><View style={styles.campaignIcon}><MaterialIcons name="campaign" size={16} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.auditAction}>{campaign.title}</Text><Text style={styles.auditMeta}>{campaign.status} · {campaign.scheduledAt ? new Date(campaign.scheduledAt).toLocaleString(isArabic ? "ar-EG" : "en-US") : new Date(campaign.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US")}</Text></View></View>)}
       <Text style={styles.managerTitle}>{t("سجل التدقيق", "Audit trail")}</Text>
       {auditEntries.length === 0 ? <Text style={styles.auditEmpty}>{t("لا توجد عمليات إدارية مسجلة بعد.", "No administrative actions have been recorded yet.")}</Text> : auditEntries.slice(0, 8).map((entry) => <View key={entry.id} style={styles.auditRow}><MaterialIcons name="history" size={16} color={colors.emerald} /><View style={{ flex: 1 }}><Text style={styles.auditAction}>{entry.action.replaceAll("_", " ")}</Text><Text style={styles.auditMeta}>{entry.details ?? entry.targetType} · {new Date(entry.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US")}</Text></View></View>)}
     </View> : <View style={styles.lockedCard}><View style={styles.lockedIcon}><MaterialIcons name="lock-outline" size={20} color={colors.warning} /></View><View style={{ flex: 1 }}><Text style={styles.lockedTitle}>{t("لوحة الإدارة مقيدة", "Administration is restricted")}</Text><Text style={styles.lockedText}>{isAuthenticated ? t("الحساب الحالي غير مخول لعرض لوحة الإدارة.", "The signed-in account is not authorized to view the admin panel.") : t("سجّل الدخول بالحساب المخول للوصول إلى لوحة الإدارة.", "Sign in with the authorized account to access administration.")}</Text></View>{!isAuthenticated ? <Pressable onPress={onSignIn} style={({ pressed }) => [styles.signInButton, pressed && styles.pressed]}><Text style={styles.signInText}>{t("دخول", "Sign in")}</Text></Pressable> : null}</View>}
@@ -79,6 +92,31 @@ function AdminMetric({ label, value }: { label: string; value: number }) { retur
 function AdminAction({ label, icon, disabled, onPress }: { label: string; icon: keyof typeof MaterialIcons.glyphMap; disabled: boolean; onPress: () => void }) { return <Pressable disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.adminAction, (pressed || disabled) && styles.pressed]}><MaterialIcons name={icon} size={17} color={colors.cyan} /><Text style={styles.adminActionText}>{label}</Text></Pressable>; }
 
 function AdminItem({ title, status, primaryLabel, primaryIcon, onPrimary, onDelete, disabled }: { title: string; status: string; primaryLabel: string; primaryIcon: keyof typeof MaterialIcons.glyphMap; onPrimary: () => void; onDelete: () => void; disabled: boolean }) { return <View style={styles.itemRow}><View style={{ flex: 1 }}><Text style={styles.itemTitle}>{title}</Text><Text style={styles.itemStatus}>{status}</Text></View><Pressable disabled={disabled} onPress={onPrimary} style={({ pressed }) => [styles.itemAction, pressed && styles.pressed]}><MaterialIcons name={primaryIcon} size={16} color={colors.emerald} /><Text style={styles.itemActionText}>{primaryLabel}</Text></Pressable><Pressable disabled={disabled} onPress={onDelete} style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}><MaterialIcons name="delete-outline" size={17} color="#FF9D9A" /></Pressable></View>; }
+
+function CampaignComposer({ isArabic, t, busy, onCreate }: { isArabic: boolean; t: (ar: string, en: string) => string; busy: boolean; onCreate: (input: { title: string; body: string; category: CampaignCategory; audience: CampaignAudience; delivery: CampaignDelivery; scheduledAt?: Date }) => void }) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [category, setCategory] = useState<CampaignCategory>("announcement");
+  const [audience, setAudience] = useState<CampaignAudience>("all_opted_in");
+  const [delivery, setDelivery] = useState<CampaignDelivery>("send_now");
+  const [scheduledAt, setScheduledAt] = useState(() => new Date(Date.now() + 60 * 60 * 1000));
+  const submit = () => {
+    if (title.trim().length < 3 || body.trim().length < 3 || busy) return;
+    onCreate({ title: title.trim(), body: body.trim(), category, audience, delivery, scheduledAt: delivery === "schedule" ? scheduledAt : undefined });
+    setTitle(""); setBody("");
+  };
+  const option = <T extends string>(value: T, active: T, label: string, select: (next: T) => void) => <Pressable key={value} onPress={() => select(value)} style={({ pressed }) => [styles.choice, active === value && styles.choiceActive, pressed && styles.pressed]}><Text style={[styles.choiceText, active === value && styles.choiceTextActive]}>{label}</Text></Pressable>;
+  return <View style={styles.composerCard}>
+    <View style={styles.campaignHead}><View style={styles.campaignIcon}><MaterialIcons name="campaign" size={18} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.managerTitle}>{t("مركز حملات الإشعارات", "Push campaign center")}</Text><Text style={styles.auditMeta}>{t("يصل فقط للأجهزة التي وافقت على الإشعارات.", "Only reaches devices that opted in.")}</Text></View></View>
+    <TextInput value={title} onChangeText={setTitle} maxLength={120} placeholder={t("عنوان الحملة", "Campaign title")} placeholderTextColor={colors.muted} textAlign="right" style={styles.campaignInput} />
+    <TextInput value={body} onChangeText={setBody} maxLength={500} multiline placeholder={t("نص الإعلان أو التذكير", "Announcement or reminder message")} placeholderTextColor={colors.muted} textAlign="right" style={[styles.campaignInput, styles.campaignBody]} />
+    <Text style={styles.choiceLabel}>{t("النوع", "Category")}</Text><View style={styles.choiceRow}>{option("announcement", category, t("إعلان", "Announcement"), setCategory)}{option("promotion", category, t("عرض", "Promotion"), setCategory)}{option("usage_tip", category, t("تلميح", "Usage tip"), setCategory)}{option("rating_reminder", category, t("تقييم", "Rating"), setCategory)}</View>
+    <Text style={styles.choiceLabel}>{t("المستلمون", "Audience")}</Text><View style={styles.choiceRow}>{option("all_opted_in", audience, t("الجميع", "All opted in"), setAudience)}{option("manual_users", audience, t("الحسابات اليدوية", "Manual accounts"), setAudience)}{option("oauth_users", audience, t("OAuth", "OAuth"), setAudience)}</View>
+    <Text style={styles.choiceLabel}>{t("الإرسال", "Delivery")}</Text><View style={styles.choiceRow}>{option("send_now", delivery, t("الآن", "Send now"), setDelivery)}{option("schedule", delivery, t("مجدول", "Schedule"), setDelivery)}</View>
+    {delivery === "schedule" ? <><NativeDateTimePicker label={t("تاريخ الإرسال", "Delivery date")} value={scheduledAt} mode="date" minimumDate={new Date()} onChange={setScheduledAt} isArabic={isArabic} /><NativeDateTimePicker label={t("وقت الإرسال", "Delivery time")} value={scheduledAt} mode="time" onChange={setScheduledAt} isArabic={isArabic} /></> : null}
+    <Pressable disabled={busy || title.trim().length < 3 || body.trim().length < 3} onPress={submit} style={({ pressed }) => [styles.sendCampaign, (busy || pressed) && styles.pressed]}><MaterialIcons name={delivery === "schedule" ? "schedule-send" : "send"} size={17} color="#062C3A" /><Text style={styles.sendCampaignText}>{busy ? t("جارٍ الحفظ…", "Saving…") : delivery === "schedule" ? t("جدولة الحملة", "Schedule campaign") : t("إرسال الحملة", "Send campaign")}</Text></Pressable>
+  </View>;
+}
 
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 108, gap: 10 },
@@ -127,6 +165,20 @@ const styles = StyleSheet.create({
   auditAction: { color: colors.ink, fontSize: 9, fontWeight: "900" },
   auditMeta: { color: colors.muted, fontSize: 8, lineHeight: 13, marginTop: 2 },
   auditEmpty: { color: colors.muted, fontSize: 9, lineHeight: 14, paddingVertical: 5 },
+  composerCard: { gap: 9, padding: 10, borderRadius: 12, backgroundColor: "rgba(56,216,255,0.05)", borderWidth: 1, borderColor: "rgba(56,216,255,0.22)" },
+  campaignHead: { flexDirection: "row", alignItems: "center", gap: 7 },
+  campaignIcon: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.12)" },
+  campaignInput: { minHeight: 42, borderRadius: 10, paddingHorizontal: 10, color: colors.ink, backgroundColor: "#0A1727", borderWidth: 1, borderColor: colors.border, fontSize: 10 },
+  campaignBody: { minHeight: 68, paddingTop: 9, textAlignVertical: "top" },
+  choiceLabel: { color: colors.muted, fontSize: 9, fontWeight: "900", textAlign: "right" },
+  choiceRow: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
+  choice: { minHeight: 28, paddingHorizontal: 7, borderRadius: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.10)" },
+  choiceActive: { borderColor: "rgba(56,216,255,0.65)", backgroundColor: "rgba(56,216,255,0.13)" },
+  choiceText: { color: colors.muted, fontSize: 8, fontWeight: "800" },
+  choiceTextActive: { color: colors.cyan },
+  sendCampaign: { minHeight: 40, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: colors.cyan },
+  sendCampaignText: { color: "#062C3A", fontSize: 10, fontWeight: "900" },
+  campaignRow: { flexDirection: "row", alignItems: "center", gap: 7, padding: 9, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.035)" },
   logoutButton: { minHeight: 48, marginTop: 4, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, backgroundColor: "#A84646", borderWidth: 1, borderColor: "rgba(255,190,190,0.45)" },
   logoutText: { color: "#FFF4F4", fontSize: 12, fontWeight: "900" },
   aboutCard: { padding: 14, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: "rgba(255,255,255,0.06)" },
