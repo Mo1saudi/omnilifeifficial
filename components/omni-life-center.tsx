@@ -22,9 +22,12 @@ import { FocusedDashboard } from "@/components/home/focused-dashboard";
 import { NotificationControlPanel } from "@/components/notification-control-panel";
 import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
 import { SettingsView } from "@/components/settings-view";
+import { useAuth } from "@/hooks/use-auth";
+import { isAuthorizedOmniAdmin } from "@/lib/admin-access";
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
 import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
+import { startOAuthLogin } from "@/constants/oauth";
 
 type Screen = "dashboard" | "tasks" | "habits" | "finance" | "advisor" | "settings" | "notifications";
 type Energy = "high" | "medium" | "low";
@@ -153,6 +156,7 @@ function ScreenTitle({ title, subtitle, action }: { title: string; subtitle?: st
 
 export function OmniLifeCenter() {
   const insets = useSafeAreaInsets();
+  const { user, isAuthenticated } = useAuth();
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [isArabic, setIsArabic] = useState(true);
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
@@ -182,6 +186,7 @@ export function OmniLifeCenter() {
 
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const unreadCount = notifications.filter((item) => !item.read).length;
+  const isAdmin = isAuthorizedOmniAdmin(user?.email);
   const wheelAverage = Math.round(Object.values(wheel).reduce((sum, value) => sum + value, 0) / Object.keys(wheel).length);
 
   const routeFromNotification = useCallback((target: OmniNotificationTarget) => {
@@ -310,15 +315,14 @@ export function OmniLifeCenter() {
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setComposer("habit")} />
     : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated} isAdmin={isAdmin} adminEmail={user?.email ?? null} onSignIn={() => { void startOAuthLogin(); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   const navItems: { key: Exclude<Screen, "notifications">; label: string; icon: any }[] = [
-    { key: "dashboard", label: t("الرئيسية", "Home"), icon: "dashboard" },
     { key: "tasks", label: t("المهام", "Tasks"), icon: "task-alt" },
     { key: "habits", label: t("العادات", "Habits"), icon: "local-fire-department" },
+    { key: "dashboard", label: t("الرئيسية", "Home"), icon: "dashboard" },
     { key: "finance", label: t("المال", "Money"), icon: "account-balance-wallet" },
-    { key: "advisor", label: t("المستشار", "Advisor"), icon: "psychology" },
     { key: "settings", label: t("إعدادات", "Settings"), icon: "settings" },
   ];
   const tabBottomInset = Math.max(insets.bottom, 14);

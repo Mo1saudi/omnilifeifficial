@@ -21,3 +21,8 @@
 - [x] Add a consistent back action to every secondary OMNI LIFE page.
 - [x] Order the bottom tabs from right to left in Arabic mode.
 - [x] Add a dedicated Settings tab exposing the app’s administration preferences.
+- [x] Restart the stopped development server and verify the preview endpoint responds.
+- [x] Restart the development server after the latest preview outage and verify recovery.
+- [x] Center the Home tab in the bottom navigation.
+- [x] Add the administration panel inside the Settings screen.
+- [x] Restrict administration-panel access to mohamedseo2002@gmail.com through authenticated user identity.
