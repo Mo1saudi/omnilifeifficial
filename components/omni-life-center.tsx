@@ -22,12 +22,14 @@ import { FocusedDashboard } from "@/components/home/focused-dashboard";
 import { NotificationControlPanel } from "@/components/notification-control-panel";
 import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
 import { SettingsView } from "@/components/settings-view";
+import type { AdminBulkAction, AdminHabitAction, AdminTaskAction } from "@/components/settings-view";
 import { useAuth } from "@/hooks/use-auth";
 import { isAuthorizedOmniAdmin } from "@/lib/admin-access";
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
 import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
 import { startOAuthLogin } from "@/constants/oauth";
+import { trpc } from "@/lib/trpc";
 
 type Screen = "dashboard" | "tasks" | "habits" | "finance" | "advisor" | "settings" | "notifications";
 type Energy = "high" | "medium" | "low";
@@ -156,7 +158,7 @@ function ScreenTitle({ title, subtitle, action }: { title: string; subtitle?: st
 
 export function OmniLifeCenter() {
   const insets = useSafeAreaInsets();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [isArabic, setIsArabic] = useState(true);
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
@@ -188,6 +190,53 @@ export function OmniLifeCenter() {
   const unreadCount = notifications.filter((item) => !item.read).length;
   const isAdmin = isAuthorizedOmniAdmin(user?.email);
   const wheelAverage = Math.round(Object.values(wheel).reduce((sum, value) => sum + value, 0) / Object.keys(wheel).length);
+  const auditQuery = trpc.admin.audit.list.useQuery(undefined, { enabled: isAdmin });
+  const recordAuditMutation = trpc.admin.audit.record.useMutation({ onSuccess: () => { void auditQuery.refetch(); } });
+
+  const recordAdminAction = async (action: string, targetType: string, targetId: string | undefined, details: string) => {
+    if (!isAdmin) return false;
+    try {
+      await recordAuditMutation.mutateAsync({ action, targetType, targetId, details });
+      return true;
+    } catch {
+      setToast(t("تعذر حفظ الإجراء الإداري. تحقق من صلاحية الحساب.", "The administrative action could not be saved. Verify account authorization."));
+      return false;
+    }
+  };
+
+  const handleAdminTaskAction = async (id: string, action: AdminTaskAction) => {
+    const task = tasks.find((item) => item.id === id);
+    if (!task || !(await recordAdminAction(action === "delete" ? "delete_task" : task.done ? "reopen_task" : "complete_task", "task", id, task.title))) return;
+    if (action === "delete") setTasks((current) => current.filter((item) => item.id !== id));
+    else setTasks((current) => current.map((item) => item.id === id ? { ...item, done: !item.done } : item));
+    setToast(t("تم تنفيذ الإجراء الإداري على المهمة.", "Administrative task action completed."));
+  };
+
+  const handleAdminHabitAction = async (id: string, action: AdminHabitAction) => {
+    const habit = habits.find((item) => item.id === id);
+    if (!habit || !(await recordAdminAction(action === "delete" ? "delete_habit" : completedHabitIds.includes(id) ? "reset_habit" : "complete_habit", "habit", id, habit.title))) return;
+    if (action === "delete") {
+      setHabits((current) => current.filter((item) => item.id !== id));
+      setCompletedHabitIds((current) => current.filter((habitId) => habitId !== id));
+    } else setCompletedHabitIds((current) => current.includes(id) ? current.filter((habitId) => habitId !== id) : [...current, id]);
+    setToast(t("تم تنفيذ الإجراء الإداري على العادة.", "Administrative habit action completed."));
+  };
+
+  const handleAdminBulkAction = async (action: AdminBulkAction) => {
+    const labels: Record<AdminBulkAction, string> = { complete_all_tasks: "complete_all_tasks", reopen_all_tasks: "reopen_all_tasks", complete_all_habits: "complete_all_habits", reset_all_habits: "reset_all_habits" };
+    if (!(await recordAdminAction(labels[action], action.includes("task") ? "task" : "habit", undefined, action))) return;
+    if (action === "complete_all_tasks") setTasks((current) => current.map((task) => ({ ...task, done: true })));
+    if (action === "reopen_all_tasks") setTasks((current) => current.map((task) => ({ ...task, done: false })));
+    if (action === "complete_all_habits") setCompletedHabitIds(habits.map((habit) => habit.id));
+    if (action === "reset_all_habits") setCompletedHabitIds([]);
+    setToast(t("تم تنفيذ الإجراء الجماعي وتسجيله.", "Bulk action completed and recorded."));
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    setScreen("dashboard");
+    setToast(t("تم تسجيل الخروج بنجاح.", "You have been signed out."));
+  };
 
   const routeFromNotification = useCallback((target: OmniNotificationTarget) => {
     setScreen(target.kind === "task" ? "tasks" : "habits");
@@ -315,7 +364,7 @@ export function OmniLifeCenter() {
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setComposer("habit")} />
     : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated} isAdmin={isAdmin} adminEmail={user?.email ?? null} onSignIn={() => { void startOAuthLogin(); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated} isAdmin={isAdmin} adminEmail={user?.email ?? null} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   const navItems: { key: Exclude<Screen, "notifications">; label: string; icon: any }[] = [

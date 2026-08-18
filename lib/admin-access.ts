@@ -1,5 +1,1 @@
-export const OMNI_ADMIN_EMAIL = "mohamedseo2002@gmail.com";
-
-export function isAuthorizedOmniAdmin(email: string | null | undefined) {
-  return email?.trim().toLowerCase() === OMNI_ADMIN_EMAIL;
-}
+export { OMNI_ADMIN_EMAIL, isAuthorizedOmniAdmin } from "../shared/admin-access";
