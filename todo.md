@@ -36,3 +36,4 @@
 - [x] Add manual login that securely recognizes a registered profile by its identity details.
 - [x] Persist manual profile data with server-side validation and protect personal information access.
 - [x] Validate the full onboarding, registration, login, skip, and persisted-profile flows.
+- [x] Rename the manual access credential to “كلمة السر” across registration and login screens.
