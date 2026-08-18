@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
-import { configureOmniNotificationChannel, requestOmniNotificationPermissions, scheduleHighPriorityNotification, sendInstantHighPriorityNotification } from "@/lib/omni-notifications";
+import { configureOmniNotificationChannel, requestOmniNotificationPermissions, scheduleHabitReminderNotification, sendInstantHighPriorityNotification, type HabitReminderRepeat } from "@/lib/omni-notifications";
 
 type Props = { t: (ar: string, en: string) => string; onStatus: (message: string) => void };
 
@@ -12,6 +12,7 @@ const colors = { cyan: "#38D8FF", emerald: "#4FE1A8", muted: "#91A4B9", card: "#
 export function NotificationControlPanel({ t, onStatus }: Props) {
   const [busy, setBusy] = useState(false);
   const [habitReminderAt, setHabitReminderAt] = useState(() => new Date(Date.now() + 5 * 60 * 1000));
+  const [repeat, setRepeat] = useState<HabitReminderRepeat>("once");
 
   const perform = async (action: () => Promise<string>) => {
     setBusy(true);
@@ -40,15 +41,15 @@ export function NotificationControlPanel({ t, onStatus }: Props) {
   });
 
   const scheduleHabitAlert = () => perform(async () => {
-    if (habitReminderAt.getTime() <= Date.now()) {
+    if (repeat === "once" && habitReminderAt.getTime() <= Date.now()) {
       return t("اختر موعدًا مستقبليًا للتذكير.", "Choose a future time for the reminder.");
     }
-    const identifier = await scheduleHighPriorityNotification({
+    const identifier = await scheduleHabitReminderNotification({
       title: t("OMNI LIFE · تذكير عادة", "OMNI LIFE · Habit reminder"),
-      body: t("موعد العادة المحدد: مشي الصباح", "Your scheduled habit: morning walk"),
+      body: repeat === "daily" ? t("تذكيرك اليومي: مشي الصباح", "Your daily reminder: morning walk") : repeat === "weekly" ? t("تذكيرك الأسبوعي: مشي الصباح", "Your weekly reminder: morning walk") : t("موعد العادة المحدد: مشي الصباح", "Your scheduled habit: morning walk"),
       target: { kind: "habit", id: "h1" },
-    }, habitReminderAt);
-    return identifier ? t("تمت جدولة تذكير العادة في الموعد الذي اخترته.", "Habit reminder scheduled for your selected time.") : t("فعّل الإذن أولًا لجدولة التذكير.", "Enable permission before scheduling the reminder.");
+    }, habitReminderAt, repeat);
+    return identifier ? repeat === "daily" ? t("تمت جدولة تذكير يومي في الوقت الذي اخترته.", "A daily reminder is scheduled for your selected time.") : repeat === "weekly" ? t("تمت جدولة تذكير أسبوعي في اليوم والوقت اللذين اخترتهما.", "A weekly reminder is scheduled for your selected day and time.") : t("تمت جدولة تذكير العادة في الموعد الذي اخترته.", "Habit reminder scheduled for your selected time.") : t("فعّل الإذن أولًا لجدولة التذكير.", "Enable permission before scheduling the reminder.");
   });
 
   return <View style={styles.card}>
@@ -59,8 +60,12 @@ export function NotificationControlPanel({ t, onStatus }: Props) {
     </View>
     <View style={styles.scheduleBox}>
       <Text style={styles.scheduleTitle}>{t("موعد تذكير العادة", "Habit reminder schedule")}</Text>
+      <View style={styles.repeatRow}>
+        {(["once", "daily", "weekly"] as HabitReminderRepeat[]).map((option) => <Pressable key={option} onPress={() => setRepeat(option)} style={({ pressed }) => [styles.repeatOption, repeat === option && styles.repeatOptionActive, pressed && styles.pressed]}><Text style={[styles.repeatText, repeat === option && styles.repeatTextActive]}>{option === "once" ? t("مرة واحدة", "Once") : option === "daily" ? t("يوميًا", "Daily") : t("أسبوعيًا", "Weekly")}</Text></Pressable>)}
+      </View>
       <NativeDateTimePicker label={t("التاريخ", "Date")} value={habitReminderAt} mode="date" onChange={setHabitReminderAt} minimumDate={new Date()} isArabic />
       <NativeDateTimePicker label={t("الوقت", "Time")} value={habitReminderAt} mode="time" onChange={setHabitReminderAt} isArabic />
+      <Text style={styles.scheduleHint}>{repeat === "weekly" ? t("يحدد التاريخ يوم الأسبوع، ويتكرر التذكير في اليوم والوقت نفسيهما.", "The date selects the weekday; the reminder repeats on that day and time.") : repeat === "daily" ? t("يتكرر التذكير يوميًا في الوقت المختار.", "The reminder repeats daily at your selected time.") : t("سيصل التذكير مرة واحدة في التاريخ والوقت المحددين.", "The reminder is delivered once at the selected date and time.")}</Text>
       <Control label={t("جدولة التذكير", "Schedule reminder")} icon="schedule" onPress={scheduleHabitAlert} disabled={busy} />
     </View>
   </View>;
@@ -79,6 +84,12 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 6 },
   scheduleBox: { gap: 10, padding: 10, borderRadius: 12, backgroundColor: "rgba(56,216,255,0.05)", borderWidth: 1, borderColor: "rgba(56,216,255,0.18)" },
   scheduleTitle: { color: colors.ink, fontSize: 11, fontWeight: "900", textAlign: "right" },
+  repeatRow: { flexDirection: "row", gap: 6 },
+  repeatOption: { flex: 1, minHeight: 34, borderRadius: 9, borderWidth: 1, borderColor: "rgba(255,255,255,0.10)", alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.025)" },
+  repeatOptionActive: { borderColor: "rgba(56,216,255,0.65)", backgroundColor: "rgba(56,216,255,0.13)" },
+  repeatText: { color: colors.muted, fontSize: 10, fontWeight: "800" },
+  repeatTextActive: { color: colors.cyan },
+  scheduleHint: { color: colors.muted, fontSize: 10, lineHeight: 15, textAlign: "right" },
   button: { flex: 1, minHeight: 33, paddingHorizontal: 5, borderRadius: 9, borderWidth: 1, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 3 },
   buttonText: { fontSize: 9, fontWeight: "900" },
   pressed: { opacity: 0.65, transform: [{ scale: 0.98 }] },

@@ -60,3 +60,5 @@
 - [ ] Show a Reset Password button after Telegram Start and begin identity verification when pressed.
 - [ ] Register Start and Reset Password commands so they appear when the user types / in Telegram chat.
 - [x] Replace manual scheduling date and time inputs with calendar and clock-style pickers across OMNI LIFE.
+- [x] Restore the reported development-server outage and verify the preview responds.
+- [x] Add one-time, daily, and weekly recurrence options for habit reminders at the user-selected time.

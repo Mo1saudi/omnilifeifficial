@@ -13,6 +13,7 @@ export type OmniNotificationInput = {
 };
 
 export type OmniNotificationPermission = "granted" | "denied" | "unsupported";
+export type HabitReminderRepeat = "once" | "daily" | "weekly";
 
 if (supportsNativeNotifications(Platform.OS)) {
   Notifications.setNotificationHandler({
@@ -99,6 +100,46 @@ export async function scheduleHighPriorityNotification(input: OmniNotificationIn
       type: Notifications.SchedulableTriggerInputTypes.DATE,
       date: scheduledAt,
       ...(Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {}),
+    },
+  });
+}
+
+/** Schedules a habit reminder once, every day at the selected time, or every week on the selected weekday and time. */
+export async function scheduleHabitReminderNotification(input: OmniNotificationInput, scheduledAt: Date, repeat: HabitReminderRepeat) {
+  const permission = await requestOmniNotificationPermissions();
+  if (permission !== "granted") return null;
+  if (repeat === "once" && scheduledAt.getTime() <= Date.now()) throw new Error("The notification time must be in the future.");
+
+  const channel = Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {};
+  if (repeat === "daily") {
+    return Notifications.scheduleNotificationAsync({
+      content: notificationContent(input),
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour: scheduledAt.getHours(),
+        minute: scheduledAt.getMinutes(),
+        ...channel,
+      },
+    });
+  }
+  if (repeat === "weekly") {
+    return Notifications.scheduleNotificationAsync({
+      content: notificationContent(input),
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+        weekday: scheduledAt.getDay() + 1,
+        hour: scheduledAt.getHours(),
+        minute: scheduledAt.getMinutes(),
+        ...channel,
+      },
+    });
+  }
+  return Notifications.scheduleNotificationAsync({
+    content: notificationContent(input),
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: scheduledAt,
+      ...channel,
     },
   });
 }
