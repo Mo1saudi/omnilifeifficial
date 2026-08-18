@@ -39,3 +39,13 @@
 - [x] Rename the manual access credential to “كلمة السر” across registration and login screens.
 - [x] Add a show/hide password control to the manual login screen.
 - [x] Require and validate password confirmation during manual account registration.
+- [x] Restart the development server after the reported outage and verify the preview responds.
+- [x] Restart the development server after the latest reported outage and verify the preview responds.
+- [x] Create secure manual administrator sign-in for mohamedseo2002@gmail.com using the provided password.
+- [x] Permit the authenticated manual administrator session to access protected administration actions and audit logging.
+- [x] Validate administrator password login and protected panel access.
+- [x] Configure Supabase as the secure remote account and profile store.
+- [x] Synchronize registered user profile data to Supabase without exposing passwords.
+- [ ] Add a Telegram-assisted password-reset flow using one-time reset links or codes rather than password retrieval.
+- [ ] Validate data protection, account recovery, and external integration behavior end to end.
+- [x] Add secure Telegram account linking for Supabase-authenticated users.

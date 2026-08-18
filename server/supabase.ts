@@ -1,0 +1,401 @@
+import { createClient } from "@supabase/supabase-js";
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
+
+import { OMNI_ADMIN_EMAIL } from "../shared/admin-access";
+
+type ProfileRow = {
+  id: string;
+  auth_user_id: string | null;
+  name: string | null;
+  birth_date: string | null;
+  email: string | null;
+  phone: string | null;
+  secondary_contact: string | null;
+  telegram_chat_id: string | number | null;
+};
+
+type RecoveryCodeRow = {
+  id: string;
+  user_id: string;
+  code_hash: string;
+  attempts: number;
+  expires_at: string;
+};
+
+type TelegramLinkCodeRow = {
+  id: string;
+  user_id: string;
+  code_hash: string;
+  expires_at: string;
+};
+
+export type PublicSupabaseProfile = {
+  id: string;
+  fullName: string;
+  birthDate: string;
+  email: string;
+  phone: string;
+  secondaryContact: string | null;
+  telegramLinked: boolean;
+  manualAdminToken?: string;
+};
+
+export type ManualRegistrationInput = {
+  fullName: string;
+  birthDate: string;
+  email: string;
+  phone: string;
+  secondaryContact?: string;
+  pin: string;
+};
+
+const supabaseUrl = process.env.SUPABASE_URL ?? "";
+const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
+const codeTtlMs = 10 * 60 * 1000;
+
+if (!supabaseUrl || !supabaseServiceRoleKey) {
+  throw new Error("Supabase server credentials are required.");
+}
+
+const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+});
+
+function normalizeEmail(email: string) {
+  return email.trim().toLowerCase();
+}
+
+function hashSensitiveValue(value: string) {
+  const key = process.env.JWT_SECRET || supabaseServiceRoleKey;
+  return createHmac("sha256", key).update(value).digest("hex");
+}
+
+function sameHash(expected: string, candidate: string) {
+  const expectedBuffer = Buffer.from(expected, "hex");
+  const candidateBuffer = Buffer.from(candidate, "hex");
+  return expectedBuffer.length === candidateBuffer.length && timingSafeEqual(expectedBuffer, candidateBuffer);
+}
+
+function toPublicProfile(row: ProfileRow): PublicSupabaseProfile {
+  if (!row.email || !row.name || !row.auth_user_id) {
+    throw new Error("Supabase profile is incomplete.");
+  }
+  return {
+    id: row.auth_user_id,
+    fullName: row.name,
+    birthDate: row.birth_date ?? "",
+    email: row.email,
+    phone: row.phone ?? "",
+    secondaryContact: row.secondary_contact,
+    telegramLinked: row.telegram_chat_id !== null,
+  };
+}
+
+async function findProfileByAuthUserId(userId: string) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id")
+    .eq("auth_user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Unable to retrieve the Supabase profile.");
+  return data as ProfileRow | null;
+}
+
+async function findProfileByEmail(email: string) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id")
+    .eq("email", normalizeEmail(email))
+    .maybeSingle();
+  if (error) throw new Error("Unable to retrieve the Supabase profile.");
+  return data as ProfileRow | null;
+}
+
+async function createProfile(userId: string, input: ManualRegistrationInput) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .insert({
+      id: userId,
+      auth_user_id: userId,
+      name: input.fullName.trim(),
+      birth_date: input.birthDate || null,
+      email: normalizeEmail(input.email),
+      phone: input.phone.trim() || null,
+      secondary_contact: input.secondaryContact?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id")
+    .single();
+  if (error || !data) throw new Error("Unable to store the profile in Supabase.");
+  return data as ProfileRow;
+}
+
+async function getAuthUserByEmail(email: string) {
+  const { data, error } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (error) throw new Error("Unable to verify the Supabase account.");
+  return data.users.find((user) => user.email?.toLowerCase() === normalizeEmail(email)) ?? null;
+}
+
+async function ensureOmniAdminAccount() {
+  const adminPassword = process.env.OMNI_ADMIN_PASSWORD;
+  if (!adminPassword) throw new Error("Administrator password configuration is unavailable.");
+  let user = await getAuthUserByEmail(OMNI_ADMIN_EMAIL);
+  if (!user) {
+    const { data, error } = await supabase.auth.admin.createUser({
+      email: OMNI_ADMIN_EMAIL,
+      password: adminPassword,
+      email_confirm: true,
+      user_metadata: { full_name: "OMNI LIFE Administrator", role: "admin" },
+    });
+    if (error || !data.user) throw new Error("Unable to provision the administrator account.");
+    user = data.user;
+  } else {
+    const { error } = await supabase.auth.admin.updateUserById(user.id, {
+      password: adminPassword,
+      email_confirm: true,
+      user_metadata: { full_name: "OMNI LIFE Administrator", role: "admin" },
+    });
+    if (error) throw new Error("Unable to update the administrator account.");
+  }
+
+  const existingProfile = await findProfileByAuthUserId(user.id);
+  if (!existingProfile) {
+    await createProfile(user.id, {
+      fullName: "OMNI LIFE Administrator",
+      birthDate: "",
+      email: OMNI_ADMIN_EMAIL,
+      phone: "",
+      pin: adminPassword,
+    });
+  }
+}
+
+export async function registerSupabaseManualProfile(input: ManualRegistrationInput) {
+  const email = normalizeEmail(input.email);
+  if (email === OMNI_ADMIN_EMAIL) {
+    throw new Error("The administrator account is configured separately.");
+  }
+  if (await findProfileByEmail(email)) throw new Error("A profile already exists for this email.");
+  const { data, error } = await supabase.auth.admin.createUser({
+    email,
+    password: input.pin,
+    email_confirm: true,
+    user_metadata: { full_name: input.fullName.trim(), birth_date: input.birthDate },
+  });
+  if (error || !data.user) throw new Error("Unable to create the Supabase account.");
+  try {
+    return toPublicProfile(await createProfile(data.user.id, input));
+  } catch (error) {
+    await supabase.auth.admin.deleteUser(data.user.id).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function loginSupabaseManualProfile(emailInput: string, pin: string) {
+  const email = normalizeEmail(emailInput);
+  if (email === OMNI_ADMIN_EMAIL) await ensureOmniAdminAccount();
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password: pin });
+  if (error || !data.user) throw new Error("Invalid email or password.");
+  const profile = await findProfileByAuthUserId(data.user.id);
+  if (!profile) throw new Error("The profile is not available.");
+  return {
+    ...toPublicProfile(profile),
+    ...(email === OMNI_ADMIN_EMAIL && data.session?.access_token
+      ? { manualAdminToken: data.session.access_token }
+      : {}),
+  };
+}
+
+export async function getSupabaseManualUserEmail(accessToken: string | undefined) {
+  if (!accessToken) return null;
+  const { data, error } = await supabase.auth.getUser(accessToken);
+  if (error || !data.user?.email) return null;
+  return data.user.email.toLowerCase();
+}
+
+function createSixDigitCode() {
+  return randomInt(100000, 1000000).toString();
+}
+
+function createTelegramLinkCode() {
+  return randomBytes(5).toString("hex").toUpperCase();
+}
+
+async function getTelegramBotUsername() {
+  if (!telegramBotToken) throw new Error("Telegram bot configuration is unavailable.");
+  const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/getMe`);
+  const body = await response.json() as { ok?: boolean; result?: { username?: string } };
+  if (!response.ok || !body.ok || !body.result?.username) throw new Error("Unable to retrieve Telegram bot information.");
+  return body.result.username;
+}
+
+async function sendTelegramMessage(chatId: string | number, text: string) {
+  if (!telegramBotToken) throw new Error("Telegram bot configuration is unavailable.");
+  const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text }),
+  });
+  const body = await response.json() as { ok?: boolean };
+  if (!response.ok || !body.ok) throw new Error("Unable to deliver the Telegram message.");
+}
+
+async function issuePasswordRecoveryCode(userId: string, chatId: string | number) {
+  const code = createSixDigitCode();
+  const expiresAt = new Date(Date.now() + codeTtlMs).toISOString();
+  const now = new Date().toISOString();
+  const { error: invalidateError } = await supabase
+    .from("auth_recovery_codes")
+    .update({ consumed_at: now })
+    .eq("user_id", userId)
+    .eq("purpose", "telegram_password_reset")
+    .is("consumed_at", null);
+  if (invalidateError) throw new Error("Unable to prepare password recovery.");
+  const { error } = await supabase.from("auth_recovery_codes").insert({
+    user_id: userId,
+    code_hash: hashSensitiveValue(code),
+    purpose: "telegram_password_reset",
+    expires_at: expiresAt,
+  });
+  if (error) throw new Error("Unable to create the recovery code.");
+  await sendTelegramMessage(chatId, `رمز استعادة كلمة سر OMNI LIFE هو: ${code}\nصالح لمدة 10 دقائق. لا تشاركه مع أي شخص.`);
+}
+
+export async function requestTelegramPasswordResetByEmail(email: string) {
+  const profile = await findProfileByEmail(email);
+  if (!profile?.auth_user_id || profile.telegram_chat_id === null) return;
+  await issuePasswordRecoveryCode(profile.auth_user_id, profile.telegram_chat_id);
+}
+
+export async function confirmTelegramPasswordReset(input: { email: string; code: string; pin: string }) {
+  const profile = await findProfileByEmail(input.email);
+  if (!profile?.auth_user_id) throw new Error("The recovery code is invalid or expired.");
+  const { data, error } = await supabase
+    .from("auth_recovery_codes")
+    .select("id, user_id, code_hash, attempts, expires_at")
+    .eq("user_id", profile.auth_user_id)
+    .eq("purpose", "telegram_password_reset")
+    .is("consumed_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data) throw new Error("The recovery code is invalid or expired.");
+  const recovery = data as RecoveryCodeRow;
+  if (!sameHash(recovery.code_hash, hashSensitiveValue(input.code))) {
+    const attempts = recovery.attempts + 1;
+    await supabase.from("auth_recovery_codes").update({
+      attempts,
+      consumed_at: attempts >= 5 ? new Date().toISOString() : null,
+    }).eq("id", recovery.id);
+    throw new Error("The recovery code is invalid or expired.");
+  }
+  const { error: updateError } = await supabase.auth.admin.updateUserById(recovery.user_id, { password: input.pin });
+  if (updateError) throw new Error("Unable to update the password.");
+  const { error: consumeError } = await supabase.from("auth_recovery_codes").update({ consumed_at: new Date().toISOString() }).eq("id", recovery.id);
+  if (consumeError) throw new Error("Unable to complete password recovery.");
+  return toPublicProfile(profile);
+}
+
+export async function createTelegramLinkChallenge(email: string, pin: string) {
+  const profile = await loginSupabaseManualProfile(email, pin);
+  const expiresAt = new Date(Date.now() + codeTtlMs).toISOString();
+  const code = createTelegramLinkCode();
+  const { error: invalidateError } = await supabase
+    .from("telegram_link_codes")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("user_id", profile.id)
+    .is("consumed_at", null);
+  if (invalidateError) throw new Error("Unable to start Telegram linking.");
+  const { error } = await supabase.from("telegram_link_codes").insert({
+    user_id: profile.id,
+    code_hash: hashSensitiveValue(code),
+    expires_at: expiresAt,
+  });
+  if (error) throw new Error("Unable to create the Telegram link code.");
+  const username = await getTelegramBotUsername();
+  return { code, botUsername: username, expiresAt };
+}
+
+async function consumeTelegramLinkChallenge(code: string, chatId: string | number) {
+  const { data, error } = await supabase
+    .from("telegram_link_codes")
+    .select("id, user_id, code_hash, expires_at")
+    .eq("code_hash", hashSensitiveValue(code))
+    .is("consumed_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (error || !data) return false;
+  const challenge = data as TelegramLinkCodeRow;
+  const { error: consumeError } = await supabase
+    .from("telegram_link_codes")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("id", challenge.id)
+    .is("consumed_at", null);
+  if (consumeError) return false;
+  const { error: profileError } = await supabase
+    .from("profiles")
+    .update({ telegram_chat_id: chatId, updated_at: new Date().toISOString() })
+    .eq("auth_user_id", challenge.user_id);
+  return !profileError;
+}
+
+export async function handleTelegramUpdate(update: unknown) {
+  const message = (update as { message?: { chat?: { id?: number }; text?: string } })?.message;
+  const chatId = message?.chat?.id;
+  const text = message?.text?.trim() ?? "";
+  if (!chatId || !text) return;
+  const startMatch = text.match(/^\/start(?:@\w+)?\s+link_([A-F0-9]{10})$/i);
+  if (startMatch) {
+    const linked = await consumeTelegramLinkChallenge(startMatch[1].toUpperCase(), chatId);
+    await sendTelegramMessage(chatId, linked
+      ? "تم ربط Telegram بحساب OMNI LIFE. يمكنك الآن استعادة كلمة السر من هنا أو من التطبيق."
+      : "رمز الربط غير صالح أو انتهت صلاحيته. أنشئ رمزًا جديدًا من تطبيق OMNI LIFE.");
+    return;
+  }
+  if (/^\/reset_password(?:@\w+)?$/i.test(text)) {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("auth_user_id")
+      .eq("telegram_chat_id", chatId)
+      .maybeSingle();
+    const profile = data as { auth_user_id?: string | null } | null;
+    if (error || !profile?.auth_user_id) {
+      await sendTelegramMessage(chatId, "اربط هذا الحساب أولًا من تطبيق OMNI LIFE، ثم أرسل الأمر /reset_password مرة أخرى.");
+      return;
+    }
+    await issuePasswordRecoveryCode(profile.auth_user_id, chatId);
+    return;
+  }
+  await sendTelegramMessage(chatId, "مرحبًا بك في OMNI LIFE. لربط حسابك استخدم الرابط الذي يظهر في التطبيق، ولاستعادة كلمة السر أرسل /reset_password.");
+}
+
+export function getTelegramWebhookSecret() {
+  return createHmac("sha256", supabaseServiceRoleKey).update("omni-life-telegram-webhook").digest("base64url");
+}
+
+export async function getTelegramWebhookInfo() {
+  if (!telegramBotToken) throw new Error("Telegram bot configuration is unavailable.");
+  const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/getWebhookInfo`);
+  const body = await response.json() as { ok?: boolean; result?: { url?: string; pending_update_count?: number } };
+  if (!response.ok || !body.ok || !body.result) throw new Error("Unable to inspect Telegram webhook configuration.");
+  return body.result;
+}
+
+export async function configureTelegramWebhook(webhookUrl: string) {
+  if (!telegramBotToken) throw new Error("Telegram bot configuration is unavailable.");
+  if (!webhookUrl.startsWith("https://")) throw new Error("Telegram webhooks require an HTTPS URL.");
+  const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/setWebhook`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: webhookUrl,
+      secret_token: getTelegramWebhookSecret(),
+      allowed_updates: ["message"],
+      drop_pending_updates: true,
+    }),
+  });
+  const body = await response.json() as { ok?: boolean; description?: string };
+  if (!response.ok || !body.ok) throw new Error(body.description || "Unable to configure the Telegram webhook.");
+}

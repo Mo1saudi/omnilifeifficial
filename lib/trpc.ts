@@ -4,6 +4,7 @@ import superjson from "superjson";
 import type { AppRouter } from "@/server/routers";
 import { getApiBaseUrl } from "@/constants/oauth";
 import * as Auth from "@/lib/_core/auth";
+import { loadManualProfile } from "@/lib/manual-session";
 
 /**
  * tRPC React client for type-safe API calls.
@@ -27,7 +28,11 @@ export function createTRPCClient() {
         transformer: superjson,
         async headers() {
           const token = await Auth.getSessionToken();
-          return token ? { Authorization: `Bearer ${token}` } : {};
+          const manualProfile = await loadManualProfile();
+          return {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(manualProfile?.manualAdminToken ? { "X-Omni-Manual-Token": manualProfile.manualAdminToken } : {}),
+          };
         },
         // Custom fetch to include credentials for cookie-based auth
         fetch(url, options) {

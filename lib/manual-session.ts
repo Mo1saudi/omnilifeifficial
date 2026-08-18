@@ -2,12 +2,14 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 export type ManualProfileSession = {
-  id: number;
+  id: string;
   fullName: string;
   birthDate: string | Date;
   email: string;
   phone: string;
   secondaryContact: string | null;
+  telegramLinked?: boolean;
+  manualAdminToken?: string;
 };
 
 const SESSION_KEY = "omni-life.manual-profile";

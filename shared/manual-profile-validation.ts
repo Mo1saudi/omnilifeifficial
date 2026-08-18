@@ -22,3 +22,17 @@ export const manualLoginSchema = z.object({
   email: z.string().trim().email().max(320),
   pin: z.string().regex(/^\d{6}$/, "PIN must contain exactly 6 digits"),
 });
+
+export const telegramPasswordResetRequestSchema = z.object({
+  email: z.string().trim().email().max(320),
+});
+
+export const telegramPasswordResetConfirmationSchema = z.object({
+  email: z.string().trim().email().max(320),
+  code: z.string().regex(/^\d{6}$/, "Recovery code must contain exactly 6 digits"),
+  pin: z.string().regex(/^\d{6}$/, "PIN must contain exactly 6 digits"),
+  passwordConfirmation: z.string().regex(/^\d{6}$/, "Password confirmation must contain exactly 6 digits"),
+}).refine((value) => value.pin === value.passwordConfirmation, {
+  message: "Passwords do not match",
+  path: ["passwordConfirmation"],
+});

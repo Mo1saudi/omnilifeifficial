@@ -1,13 +1,13 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Image } from "expo-image";
 import { useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ManualProfileSession } from "@/lib/manual-session";
 import { trpc } from "@/lib/trpc";
 
-type Mode = "welcome" | "access" | "register" | "login";
+type Mode = "welcome" | "access" | "register" | "login" | "forgot" | "reset" | "linkTelegram";
 type Props = { welcomeSeen: boolean; onWelcomeSeen: () => void; onAuthenticated: (profile: ManualProfileSession) => void };
 
 const palette = { canvas: "#07111F", card: "#101F33", cyan: "#38D8FF", emerald: "#4FE1A8", ink: "#F2F7FC", muted: "#91A4B9", border: "#1C3B56", error: "#FF8F8B" };
@@ -23,11 +23,16 @@ export function ManualAccessGate({ welcomeSeen, onWelcomeSeen, onAuthenticated }
   const [secondaryContact, setSecondaryContact] = useState("");
   const [pin, setPin] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [telegramLink, setTelegramLink] = useState<{ code: string; botUsername: string } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const register = trpc.manualAuth.register.useMutation();
   const login = trpc.manualAuth.login.useMutation();
-  const busy = register.isPending || login.isPending;
+  const requestReset = trpc.manualAuth.requestTelegramPasswordReset.useMutation();
+  const confirmReset = trpc.manualAuth.confirmTelegramPasswordReset.useMutation();
+  const beginTelegramLink = trpc.manualAuth.beginTelegramLink.useMutation();
+  const busy = register.isPending || login.isPending || requestReset.isPending || confirmReset.isPending || beginTelegramLink.isPending;
 
   const slides = useMemo(() => [
     { icon: "auto-awesome" as const, title: "مرحبًا بك في OMNI LIFE", text: "مكان هادئ يجمع مهامك وعاداتك وطاقة يومك في تجربة واحدة." },
@@ -52,17 +57,51 @@ export function ManualAccessGate({ welcomeSeen, onWelcomeSeen, onAuthenticated }
       const profile = await login.mutateAsync({ email, pin });
       complete(profile);
     } catch {
-      setError("البريد الإلكتروني أو رمز الدخول غير صحيح.");
+      setError("البريد الإلكتروني أو كلمة السر غير صحيحة.");
     }
+  };
+  const submitResetRequest = async () => {
+    setError("");
+    try {
+      await requestReset.mutateAsync({ email });
+      setMode("reset");
+    } catch {
+      setError("تحقق من البريد الإلكتروني وحاول مرة أخرى.");
+    }
+  };
+  const submitResetConfirmation = async () => {
+    setError("");
+    try {
+      const profile = await confirmReset.mutateAsync({ email, code: recoveryCode, pin, passwordConfirmation });
+      complete(profile);
+    } catch {
+      setError("رمز الاسترداد غير صحيح أو انتهت صلاحيته.");
+    }
+  };
+  const submitTelegramLink = async () => {
+    setError("");
+    try {
+      const link = await beginTelegramLink.mutateAsync({ email, pin });
+      setTelegramLink(link);
+    } catch {
+      setError("تعذر بدء ربط Telegram. تحقق من بيانات الدخول.");
+    }
+  };
+  const openTelegramLink = async () => {
+    if (!telegramLink) return;
+    await Linking.openURL(`https://t.me/${telegramLink.botUsername}?start=link_${telegramLink.code}`);
   };
 
   return <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <ScrollView contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 24), paddingBottom: Math.max(insets.bottom, 28) }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <Image source={require("@/assets/images/icon.png")} style={styles.logo} contentFit="contain" />
       {mode === "welcome" ? <Welcome slide={slides[welcomeIndex]} index={welcomeIndex} count={slides.length} onNext={() => welcomeIndex === slides.length - 1 ? enterAccess() : setWelcomeIndex((index) => index + 1)} onSkip={enterAccess} /> : null}
-      {mode === "access" ? <View style={styles.accessCard}><Text style={styles.title}>جاهز لبدء يومك؟</Text><Text style={styles.copy}>أنشئ ملفك مرة واحدة ثم عد إليه بسهولة في كل مرة تفتح فيها OMNI LIFE.</Text><Primary label="إنشاء حساب جديد" icon="person-add-alt-1" onPress={() => setMode("register")} /><Secondary label="لدي حساب — تسجيل الدخول" onPress={() => setMode("login")} /></View> : null}
+      {mode === "access" ? <View style={styles.accessCard}><Text style={styles.title}>جاهز لبدء يومك؟</Text><Text style={styles.copy}>أنشئ ملفك مرة واحدة ثم عد إليه بسهولة في كل مرة تفتح فيها OMNI LIFE.</Text><Primary label="إنشاء حساب جديد" icon="person-add-alt-1" onPress={() => setMode("register")} /><Secondary label="لدي حساب — تسجيل الدخول" onPress={() => setMode("login")} /><Secondary label="ربط حساب Telegram" onPress={() => setMode("linkTelegram")} /></View> : null}
       {mode === "register" ? <View style={styles.formCard}><FormHeading title="إنشاء ملفك الشخصي" onBack={() => setMode("access")} /><FormInput label="الاسم الكامل" value={fullName} onChangeText={setFullName} autoCapitalize="words" /><FormInput label="تاريخ الميلاد" hint="YYYY-MM-DD" value={birthDate} onChangeText={setBirthDate} keyboardType="numbers-and-punctuation" placeholder="1995-06-14" /><FormInput label="البريد الإلكتروني" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" /><FormInput label="رقم الهاتف" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+20 100 000 0000" /><FormInput label="وسيلة تواصل أخرى — اختياري" value={secondaryContact} onChangeText={setSecondaryContact} placeholder="واتساب أو حساب تواصل" /><FormInput label="كلمة السر من 6 أرقام" value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry={!showPassword} onTogglePassword={() => setShowPassword((value) => !value)} passwordVisible={showPassword} maxLength={6} placeholder="••••••" /><FormInput label="تأكيد كلمة السر" value={passwordConfirmation} onChangeText={setPasswordConfirmation} keyboardType="number-pad" secureTextEntry={!showPassword} onTogglePassword={() => setShowPassword((value) => !value)} passwordVisible={showPassword} maxLength={6} placeholder="••••••" />{error ? <Text style={styles.error}>{error}</Text> : null}<Primary label={busy ? "جارٍ إنشاء الحساب…" : "إنشاء الحساب"} icon="arrow-back" onPress={submitRegister} disabled={busy} /></View> : null}
-      {mode === "login" ? <View style={styles.formCard}><FormHeading title="تسجيل الدخول" onBack={() => setMode("access")} /><FormInput label="البريد الإلكتروني" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" /><FormInput label="كلمة السر من 6 أرقام" value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry={!showPassword} onTogglePassword={() => setShowPassword((value) => !value)} passwordVisible={showPassword} maxLength={6} placeholder="••••••" />{error ? <Text style={styles.error}>{error}</Text> : null}<Primary label={busy ? "جارٍ الدخول…" : "تسجيل الدخول"} icon="login" onPress={submitLogin} disabled={busy} /><Secondary label="إنشاء حساب جديد" onPress={() => setMode("register")} /></View> : null}
+      {mode === "login" ? <View style={styles.formCard}><FormHeading title="تسجيل الدخول" onBack={() => setMode("access")} /><FormInput label="البريد الإلكتروني" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" /><FormInput label="كلمة السر من 6 أرقام" value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry={!showPassword} onTogglePassword={() => setShowPassword((value) => !value)} passwordVisible={showPassword} maxLength={6} placeholder="••••••" />{error ? <Text style={styles.error}>{error}</Text> : null}<Primary label={busy ? "جارٍ الدخول…" : "تسجيل الدخول"} icon="login" onPress={submitLogin} disabled={busy} /><Secondary label="نسيت كلمة السر؟" onPress={() => { setError(""); setMode("forgot"); }} /><Secondary label="ربط حساب Telegram" onPress={() => { setError(""); setMode("linkTelegram"); }} /><Secondary label="إنشاء حساب جديد" onPress={() => setMode("register")} /></View> : null}
+      {mode === "forgot" ? <View style={styles.formCard}><FormHeading title="استعادة كلمة السر" onBack={() => setMode("login")} /><Text style={styles.copy}>سنرسل رمزًا لمرة واحدة إلى Telegram المرتبط بحسابك. لن تظهر أي كلمة سر سابقة.</Text><FormInput label="البريد الإلكتروني" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" />{error ? <Text style={styles.error}>{error}</Text> : null}<Primary label={busy ? "جارٍ إرسال الرمز…" : "أرسل رمز الاسترداد عبر Telegram"} icon="send" onPress={submitResetRequest} disabled={busy} /><Secondary label="العودة لتسجيل الدخول" onPress={() => setMode("login")} /></View> : null}
+      {mode === "reset" ? <View style={styles.formCard}><FormHeading title="تعيين كلمة سر جديدة" onBack={() => setMode("forgot")} /><Text style={styles.copy}>أدخل الرمز الذي وصلك على Telegram، ثم اختر كلمة سر جديدة من 6 أرقام.</Text><FormInput label="البريد الإلكتروني" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" /><FormInput label="رمز الاسترداد" value={recoveryCode} onChangeText={setRecoveryCode} keyboardType="number-pad" maxLength={6} placeholder="••••••" /><FormInput label="كلمة السر الجديدة" value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry={!showPassword} onTogglePassword={() => setShowPassword((value) => !value)} passwordVisible={showPassword} maxLength={6} placeholder="••••••" /><FormInput label="تأكيد كلمة السر الجديدة" value={passwordConfirmation} onChangeText={setPasswordConfirmation} keyboardType="number-pad" secureTextEntry={!showPassword} onTogglePassword={() => setShowPassword((value) => !value)} passwordVisible={showPassword} maxLength={6} placeholder="••••••" />{error ? <Text style={styles.error}>{error}</Text> : null}<Primary label={busy ? "جارٍ التحديث…" : "تحديث كلمة السر"} icon="lock-reset" onPress={submitResetConfirmation} disabled={busy} /></View> : null}
+      {mode === "linkTelegram" ? <View style={styles.formCard}><FormHeading title="ربط حساب Telegram" onBack={() => { setTelegramLink(null); setMode("access"); }} />{telegramLink ? <><Text style={styles.copy}>افتح Telegram لإكمال الربط. رمز الربط صالح لمدة 10 دقائق.</Text><View style={styles.codeBox}><Text style={styles.codeText}>{telegramLink.code}</Text></View><Primary label="فتح Telegram وربط الحساب" icon="telegram" onPress={openTelegramLink} /><Secondary label="إلغاء" onPress={() => { setTelegramLink(null); setMode("access"); }} /></> : <><Text style={styles.copy}>سجل دخولك مرة واحدة لربط محادثة Telegram بحسابك. بعدها يمكنك استعادة كلمة السر بأمان من خلال البوت.</Text><FormInput label="البريد الإلكتروني" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" /><FormInput label="كلمة السر من 6 أرقام" value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry={!showPassword} onTogglePassword={() => setShowPassword((value) => !value)} passwordVisible={showPassword} maxLength={6} placeholder="••••••" />{error ? <Text style={styles.error}>{error}</Text> : null}<Primary label={busy ? "جارٍ إنشاء رابط الربط…" : "إنشاء رابط ربط Telegram"} icon="link" onPress={submitTelegramLink} disabled={busy} /></>}</View> : null}
     </ScrollView>
   </KeyboardAvoidingView>;
 }
@@ -74,5 +113,5 @@ function Primary({ label, icon, onPress, disabled = false }: { label: string; ic
 function Secondary({ label, onPress }: { label: string; onPress: () => void }) { return <Pressable onPress={onPress} style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}><Text style={styles.secondaryText}>{label}</Text></Pressable>; }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.canvas }, content: { flexGrow: 1, paddingHorizontal: 20, alignItems: "center", justifyContent: "center", gap: 18 }, logo: { width: 106, height: 106, borderRadius: 28, backgroundColor: "#FFF" }, welcomeCard: { width: "100%", padding: 22, alignItems: "center", borderRadius: 24, backgroundColor: palette.card, borderWidth: 1, borderColor: "rgba(56,216,255,0.28)" }, welcomeIcon: { width: 76, height: 76, borderRadius: 25, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.12)", marginBottom: 17 }, title: { color: palette.ink, fontSize: 21, lineHeight: 29, fontWeight: "900", textAlign: "center" }, copy: { color: palette.muted, fontSize: 12, lineHeight: 20, marginTop: 9, marginBottom: 18, textAlign: "center" }, dots: { flexDirection: "row", gap: 6, marginBottom: 20 }, dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#2A4159" }, dotActive: { width: 22, backgroundColor: palette.cyan }, accessCard: { width: "100%", alignItems: "center", padding: 22, borderRadius: 24, backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border }, formCard: { width: "100%", padding: 18, borderRadius: 22, backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border, gap: 12 }, formHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 3 }, formTitle: { color: palette.ink, fontSize: 18, fontWeight: "900", flex: 1, textAlign: "right" }, back: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.10)" }, field: { gap: 6 }, label: { color: palette.ink, fontSize: 11, fontWeight: "800", textAlign: "right" }, hint: { color: palette.muted, fontWeight: "600" }, inputWrap: { position: "relative", justifyContent: "center" }, input: { minHeight: 46, borderRadius: 12, paddingHorizontal: 12, color: palette.ink, backgroundColor: "#0A1727", borderWidth: 1, borderColor: palette.border, fontSize: 12 }, passwordInput: { paddingLeft: 46 }, visibilityButton: { position: "absolute", left: 8, width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center" }, primary: { width: "100%", minHeight: 48, marginTop: 4, paddingHorizontal: 15, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: palette.cyan }, primaryText: { color: palette.canvas, fontSize: 12, fontWeight: "900" }, secondary: { minHeight: 40, justifyContent: "center", alignItems: "center", marginTop: 4 }, secondaryText: { color: palette.cyan, fontSize: 11, fontWeight: "900" }, error: { color: palette.error, fontSize: 10, lineHeight: 15, textAlign: "right" }, pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
+  safe: { flex: 1, backgroundColor: palette.canvas }, content: { flexGrow: 1, paddingHorizontal: 20, alignItems: "center", justifyContent: "center", gap: 18 }, logo: { width: 106, height: 106, borderRadius: 28, backgroundColor: "#FFF" }, welcomeCard: { width: "100%", padding: 22, alignItems: "center", borderRadius: 24, backgroundColor: palette.card, borderWidth: 1, borderColor: "rgba(56,216,255,0.28)" }, welcomeIcon: { width: 76, height: 76, borderRadius: 25, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.12)", marginBottom: 17 }, title: { color: palette.ink, fontSize: 21, lineHeight: 29, fontWeight: "900", textAlign: "center" }, copy: { color: palette.muted, fontSize: 12, lineHeight: 20, marginTop: 9, marginBottom: 18, textAlign: "center" }, dots: { flexDirection: "row", gap: 6, marginBottom: 20 }, dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#2A4159" }, dotActive: { width: 22, backgroundColor: palette.cyan }, accessCard: { width: "100%", alignItems: "center", padding: 22, borderRadius: 24, backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border }, formCard: { width: "100%", padding: 18, borderRadius: 22, backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border, gap: 12 }, formHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 3 }, formTitle: { color: palette.ink, fontSize: 18, fontWeight: "900", flex: 1, textAlign: "right" }, back: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.10)" }, field: { gap: 6 }, label: { color: palette.ink, fontSize: 11, fontWeight: "800", textAlign: "right" }, hint: { color: palette.muted, fontWeight: "600" }, inputWrap: { position: "relative", justifyContent: "center" }, input: { minHeight: 46, borderRadius: 12, paddingHorizontal: 12, color: palette.ink, backgroundColor: "#0A1727", borderWidth: 1, borderColor: palette.border, fontSize: 12 }, passwordInput: { paddingLeft: 46 }, visibilityButton: { position: "absolute", left: 8, width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center" }, primary: { width: "100%", minHeight: 48, marginTop: 4, paddingHorizontal: 15, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: palette.cyan }, primaryText: { color: palette.canvas, fontSize: 12, fontWeight: "900" }, secondary: { minHeight: 40, justifyContent: "center", alignItems: "center", marginTop: 4 }, secondaryText: { color: palette.cyan, fontSize: 11, fontWeight: "900" }, error: { color: palette.error, fontSize: 10, lineHeight: 15, textAlign: "right" }, codeBox: { minHeight: 54, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.10)", borderWidth: 1, borderColor: "rgba(56,216,255,0.30)" }, codeText: { color: palette.cyan, letterSpacing: 3, fontSize: 18, fontWeight: "900" }, pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
 });
