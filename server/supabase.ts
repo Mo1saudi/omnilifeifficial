@@ -13,6 +13,7 @@ type ProfileRow = {
   phone: string | null;
   secondary_contact: string | null;
   telegram_chat_id: string | number | null;
+  is_comped_free: boolean | null;
 };
 
 type RecoveryCodeRow = {
@@ -47,6 +48,7 @@ export type PublicSupabaseProfile = {
   phone: string;
   secondaryContact: string | null;
   telegramLinked: boolean;
+  isCompedFree: boolean;
   manualAdminToken?: string;
 };
 
@@ -114,13 +116,14 @@ function toPublicProfile(row: ProfileRow): PublicSupabaseProfile {
     phone: row.phone ?? "",
     secondaryContact: row.secondary_contact,
     telegramLinked: row.telegram_chat_id !== null,
+    isCompedFree: Boolean(row.is_comped_free),
   };
 }
 
 async function findProfileByAuthUserId(userId: string) {
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id")
+    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id, is_comped_free")
     .eq("auth_user_id", userId)
     .maybeSingle();
   if (error) throw new Error("Unable to retrieve the Supabase profile.");
@@ -130,7 +133,7 @@ async function findProfileByAuthUserId(userId: string) {
 async function findProfileByEmail(email: string) {
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id")
+    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id, is_comped_free")
     .eq("email", normalizeEmail(email))
     .maybeSingle();
   if (error) throw new Error("Unable to retrieve the Supabase profile.");
@@ -150,7 +153,7 @@ async function createProfile(userId: string, input: ManualRegistrationInput) {
       secondary_contact: input.secondaryContact?.trim() || null,
       updated_at: new Date().toISOString(),
     })
-    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id")
+    .select("id, auth_user_id, name, birth_date, email, phone, secondary_contact, telegram_chat_id, is_comped_free")
     .single();
   if (error || !data) throw new Error("Unable to store the profile in Supabase.");
   return data as ProfileRow;
@@ -239,6 +242,11 @@ export async function getSupabaseManualUserEmail(accessToken: string | undefined
   return data.user.email.toLowerCase();
 }
 
+export async function getManualProfileCompedAccess(email: string) {
+  const profile = await findProfileByEmail(email);
+  return Boolean(profile?.is_comped_free);
+}
+
 function createSixDigitCode() {
   return randomInt(100000, 1000000).toString();
 }
@@ -274,6 +282,36 @@ async function sendTelegramMessage(chatId: string | number, text: string, option
   });
   const body = await response.json() as { ok?: boolean };
   if (!response.ok || !body.ok) throw new Error("Unable to deliver the Telegram message.");
+}
+
+async function sendTelegramPhoto(chatId: string | number, photoUrl: string, caption: string) {
+  if (!telegramBotToken) throw new Error("Telegram bot configuration is unavailable.");
+  const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, photo: photoUrl, caption }),
+  });
+  const body = await response.json() as { ok?: boolean };
+  if (!response.ok || !body.ok) throw new Error("Unable to deliver the Telegram receipt image.");
+}
+
+async function getAdministratorTelegramChatId() {
+  const admin = await findProfileByEmail(OMNI_ADMIN_EMAIL);
+  if (!admin?.telegram_chat_id) throw new Error("The administrator Telegram account is not linked.");
+  return admin.telegram_chat_id;
+}
+
+export async function notifyTelegramAdministratorOfSubscription(input: { id: number; userName: string; email: string; plan: "pro" | "pro_monthly" | "pro_annual" | "lifetime"; amountEgp: number; paymentMethod: "instapay" | "vodafone_cash"; senderPhone: string; receiptUrl: string }) {
+  const chatId = await getAdministratorTelegramChatId();
+  const planLabel = input.plan === "lifetime" ? "Lifetime — 3000 جنيه / مدى الحياة" : input.plan === "pro_annual" ? "Pro Annual — 1200 جنيه / سنة" : "Pro Monthly — 150 جنيه / 30 يومًا";
+  const methodLabel = input.paymentMethod === "instapay" ? "InstaPay" : "Vodafone Cash";
+  const caption = ["طلب اشتراك جديد في OMNI LIFE", `رقم الطلب: ${input.id}`, `المستخدم: ${input.userName}`, `البريد: ${input.email}`, `الخطة: ${planLabel}`, `المبلغ: ${input.amountEgp} جنيه`, `التحويل من: ${input.senderPhone}`, `الطريقة: ${methodLabel}`, "راجع الإيصال ثم اعتمد أو ارفض من لوحة الإدارة."].join("\n");
+  await sendTelegramPhoto(chatId, input.receiptUrl, caption.slice(0, 1024));
+}
+
+export async function notifyTelegramSubscriptionApproved(userName: string) {
+  const chatId = await getAdministratorTelegramChatId();
+  await sendTelegramMessage(chatId, `تم اعتماد اشتراك (${userName})`);
 }
 
 const botUsageGuide = [

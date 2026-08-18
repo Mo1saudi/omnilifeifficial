@@ -45,6 +45,7 @@ export const manualProfiles = mysqlTable("manual_profiles", {
   email: varchar("email", { length: 320 }).notNull().unique(),
   phone: varchar("phone", { length: 32 }).notNull(),
   secondaryContact: varchar("secondaryContact", { length: 255 }),
+  isCompedFree: boolean("isCompedFree").default(false).notNull(),
   pinSalt: varchar("pinSalt", { length: 64 }).notNull(),
   pinHash: varchar("pinHash", { length: 128 }).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -109,3 +110,70 @@ export const notificationCampaignDeliveries = mysqlTable("notification_campaign_
 ]);
 
 export type NotificationCampaignDelivery = typeof notificationCampaignDeliveries.$inferSelect;
+
+export const feedbackSubmissions = mysqlTable("feedback_submissions", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId"),
+  manualEmail: varchar("manualEmail", { length: 320 }),
+  userName: varchar("userName", { length: 160 }).notNull(),
+  type: mysqlEnum("type", ["suggestion", "question"]).notNull(),
+  message: text("message").notNull(),
+  status: mysqlEnum("status", ["new", "read", "resolved"]).default("new").notNull(),
+  reviewedAt: timestamp("reviewedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => [
+  index("feedback_submissions_status_idx").on(table.status, table.createdAt),
+]);
+
+export type FeedbackSubmission = typeof feedbackSubmissions.$inferSelect;
+
+export const supportLinks = mysqlTable("support_links", {
+  id: int("id").autoincrement().primaryKey(),
+  label: varchar("label", { length: 120 }).notNull(),
+  url: varchar("url", { length: 1024 }).notNull(),
+  type: mysqlEnum("type", ["support", "faq"]).notNull(),
+  active: boolean("active").default(true).notNull(),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type SupportLink = typeof supportLinks.$inferSelect;
+
+export const featureUsageEvents = mysqlTable("feature_usage_events", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId"),
+  manualEmail: varchar("manualEmail", { length: 320 }),
+  feature: varchar("feature", { length: 64 }).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => [
+  index("feature_usage_events_feature_idx").on(table.feature, table.createdAt),
+]);
+
+export type FeatureUsageEvent = typeof featureUsageEvents.$inferSelect;
+
+export const subscriptionRequests = mysqlTable("subscription_requests", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId"),
+  manualEmail: varchar("manualEmail", { length: 320 }).notNull(),
+  userName: varchar("userName", { length: 160 }).notNull(),
+  plan: mysqlEnum("plan", ["pro", "pro_monthly", "pro_annual", "lifetime"]).notNull(),
+  amountEgp: int("amountEgp").notNull(),
+  paymentMethod: mysqlEnum("paymentMethod", ["instapay", "vodafone_cash"]).notNull(),
+  senderPhone: varchar("senderPhone", { length: 32 }).notNull(),
+  receiptKey: varchar("receiptKey", { length: 512 }).notNull(),
+  receiptUrl: varchar("receiptUrl", { length: 1024 }).notNull(),
+  status: mysqlEnum("status", ["pending", "approved", "rejected"]).default("pending").notNull(),
+  reviewedByUserId: int("reviewedByUserId"),
+  reviewNote: varchar("reviewNote", { length: 500 }),
+  reviewedAt: timestamp("reviewedAt"),
+  activatedAt: timestamp("activatedAt"),
+  entitlementExpiresAt: timestamp("entitlementExpiresAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [
+  index("subscription_requests_status_idx").on(table.status, table.createdAt),
+  index("subscription_requests_user_idx").on(table.manualEmail, table.status),
+]);
+
+export type SubscriptionRequest = typeof subscriptionRequests.$inferSelect;

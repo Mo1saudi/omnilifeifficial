@@ -25,6 +25,7 @@ type SettingsViewProps = {
   onToggleHaptics: (value: boolean) => void;
   onToggleDailyBriefing: (value: boolean) => void;
   onOpenNotifications: () => void;
+  onOpenAdminDashboard: () => void;
   isAuthenticated: boolean;
   isAdmin: boolean;
   adminEmail: string | null;
@@ -45,7 +46,7 @@ type SettingsViewProps = {
 
 const colors = { canvas: "#07111F", card: "#101F33", cyan: "#38D8FF", emerald: "#4FE1A8", warning: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9", border: "#1C3B56" };
 
-export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onOpenNotifications, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign }: SettingsViewProps) {
+export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onOpenNotifications, onOpenAdminDashboard, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign }: SettingsViewProps) {
   return <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
     <View style={styles.hero}><View style={styles.heroIcon}><MaterialIcons name="settings" size={23} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.title}>{t("الإعدادات والإدارة", "Settings & administration")}</Text><Text style={styles.subtitle}>{t("خصص الإيقاع والتنبيهات وتجربة OMNI LIFE.", "Personalize your rhythm, alerts, and OMNI LIFE experience.")}</Text></View></View>
 
@@ -61,6 +62,7 @@ export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t
     {isAdmin ? <View style={styles.adminCard}>
       <View style={styles.adminHead}><View style={styles.adminIcon}><MaterialIcons name="admin-panel-settings" size={20} color={colors.emerald} /></View><View style={{ flex: 1 }}><Text style={styles.adminTitle}>{t("لوحة إدارة OMNI LIFE", "OMNI LIFE admin panel")}</Text><Text style={styles.adminEmail}>{adminEmail}</Text></View><View style={styles.grantedBadge}><Text style={styles.grantedText}>{t("مسموح", "Granted")}</Text></View></View>
       <View style={styles.adminGrid}><AdminMetric label={t("مهام نشطة", "Active tasks")} value={adminSummary.activeTasks} /><AdminMetric label={t("عادات", "Habits")} value={adminSummary.habits} /><AdminMetric label={t("تنبيهات", "Alerts")} value={adminSummary.unreadAlerts} /></View>
+      <Pressable onPress={onOpenAdminDashboard} style={({ pressed }) => [styles.openAdminDashboard, pressed && styles.pressed]}><MaterialIcons name="dashboard" size={18} color="#062C3A" /><Text style={styles.openAdminDashboardText}>{t("فتح لوحة إدارة الموقع", "Open site dashboard")}</Text></Pressable>
       <Text style={styles.adminNote}>{t("تحكم فعلي في محتوى اليوم، مع حفظ كل إجراء في سجل التدقيق.", "Live control over today's content, with every action saved to the audit trail.")}</Text>
       <Text style={styles.managerTitle}>{t("إجراءات سريعة", "Bulk actions")}</Text>
       <View style={styles.controlGrid}><AdminAction label={t("إنهاء المهام", "Complete tasks")} icon="done-all" disabled={adminBusy} onPress={() => onAdminBulkAction("complete_all_tasks")} /><AdminAction label={t("إعادة فتحها", "Reopen tasks")} icon="restart-alt" disabled={adminBusy} onPress={() => onAdminBulkAction("reopen_all_tasks")} /><AdminAction label={t("إنجاز العادات", "Complete habits")} icon="local-fire-department" disabled={adminBusy} onPress={() => onAdminBulkAction("complete_all_habits")} /><AdminAction label={t("إعادة ضبط", "Reset habits")} icon="refresh" disabled={adminBusy} onPress={() => onAdminBulkAction("reset_all_habits")} /></View>
@@ -141,6 +143,8 @@ const styles = StyleSheet.create({
   grantedBadge: { paddingHorizontal: 7, paddingVertical: 4, borderRadius: 7, backgroundColor: "rgba(79,225,168,0.14)" },
   grantedText: { color: colors.emerald, fontSize: 9, fontWeight: "900" },
   adminGrid: { flexDirection: "row", gap: 7 },
+  openAdminDashboard: { minHeight: 42, borderRadius: 11, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6, backgroundColor: colors.emerald },
+  openAdminDashboardText: { color: "#062C3A", fontSize: 10, fontWeight: "900" },
   adminMetric: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.045)" },
   adminValue: { color: colors.emerald, fontSize: 16, fontWeight: "900" },
   adminLabel: { color: colors.muted, fontSize: 8, marginTop: 2, fontWeight: "700" },

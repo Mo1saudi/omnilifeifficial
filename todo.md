@@ -67,3 +67,15 @@
 - [x] Restrict notification campaign administration to mohamedseo2002@gmail.com.
 - [x] Build the selected full remote push campaign workflow with opted-in device-token registration and scheduled delivery.
 - [ ] Configure FCM and APNs credentials in Expo, then build and test OMNI LIFE on a physical Android or iOS device for live remote push delivery.
+- [x] Add a separate administrator dashboard with user statistics, feature-usage analytics, feedback, subscription requests, and support-link controls.
+- [x] Add a user tab for questions and suggestions that routes submissions to the administrator dashboard.
+- [x] Add manual Pro and Lifetime subscription requests with sender number, transferred amount, payment-method choice, and receipt-image attachment.
+- [x] Send subscription-review details and receipt images to the connected Telegram administrator bot.
+- [x] Enable administrator approval or rejection with in-app and push status notifications, including an approved-subscription Telegram message containing the user name.
+- [x] Activate Pro subscriptions for 30 days at 150 EGP and Lifetime subscriptions permanently at 3000 EGP after administrator approval.
+- [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
+- [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
+- [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.
+- [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
+- [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
+- [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.

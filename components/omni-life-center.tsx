@@ -20,6 +20,9 @@ import { ScreenContainer } from "@/components/screen-container";
 import { FixedBackControl } from "@/components/fixed-back-control";
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
 import { FocusedDashboard } from "@/components/home/focused-dashboard";
+import { CommunityView } from "@/components/community-view";
+import { AdminDashboardView } from "@/components/admin-dashboard-view";
+import { SubscriptionPaywall } from "@/components/premium/subscription-paywall";
 import { ManualAccessGate } from "@/components/manual-access-gate";
 import { NotificationControlPanel } from "@/components/notification-control-panel";
 import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
@@ -31,11 +34,12 @@ import { clearManualProfile, loadManualProfile, loadWelcomeSeen, markWelcomeSeen
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
 import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
 import { registerOmniRemotePushDevice } from "@/lib/omni-remote-push";
+import { canAccessPremiumFeature } from "@/lib/subscription-guard";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
 import { startOAuthLogin } from "@/constants/oauth";
 import { trpc } from "@/lib/trpc";
 
-type Screen = "dashboard" | "tasks" | "habits" | "finance" | "advisor" | "settings" | "notifications";
+type Screen = "dashboard" | "tasks" | "habits" | "finance" | "advisor" | "community" | "settings" | "notifications" | "admin";
 type Energy = "high" | "medium" | "low";
 type ComposerType = "task" | "habit" | "idea" | "contact" | "transaction" | null;
 
@@ -191,6 +195,8 @@ export function OmniLifeCenter() {
   const [taskToSchedule, setTaskToSchedule] = useState<string | null>(null);
   const [taskScheduledAt, setTaskScheduledAt] = useState(() => new Date(Date.now() + 60 * 60 * 1000));
   const [toast, setToast] = useState("");
+  const [paywallVisible, setPaywallVisible] = useState(false);
+  const [checkoutPlan, setCheckoutPlan] = useState<"pro_monthly" | "pro_annual" | "lifetime">("pro_monthly");
   const [chatInput, setChatInput] = useState("");
   const [chat, setChat] = useState<ChatMessage[]>([
     { id: "a1", from: "ai", text: "مرحبًا بك في Omni Life Center. أستطيع مساعدتك في كسر التسويف، تنظيم الطاقة، أو مراجعة توازن يومك." },
@@ -206,6 +212,11 @@ export function OmniLifeCenter() {
   const registerRemoteDeviceMutation = trpc.notifications.registerDevice.useMutation();
   const campaignQuery = trpc.admin.campaigns.list.useQuery(undefined, { enabled: isAdmin });
   const createCampaignMutation = trpc.admin.campaigns.create.useMutation({ onSuccess: () => { void campaignQuery.refetch(); void auditQuery.refetch(); } });
+  const entitlementQuery = trpc.subscriptions.entitlement.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
+
+  const openPremiumScreen = (target: Screen) => {
+    if (isAdmin || canAccessPremiumFeature(entitlementQuery.data, () => setPaywallVisible(true))) setScreen(target);
+  };
 
   const recordAdminAction = async (action: string, targetType: string, targetId: string | undefined, details: string) => {
     if (!isAdmin) return false;
@@ -429,8 +440,8 @@ export function OmniLifeCenter() {
       onCompleteHabit={completeHabit}
       onOpenTasks={() => setScreen("tasks")}
       onOpenHabits={() => setScreen("habits")}
-      onOpenFinance={() => setScreen("finance")}
-      onOpenAdvisor={() => setScreen("advisor")}
+      onOpenFinance={() => openPremiumScreen("finance")}
+      onOpenAdvisor={() => openPremiumScreen("advisor")}
     />
   );
 
@@ -442,14 +453,17 @@ export function OmniLifeCenter() {
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setComposer("habit")} />
     : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
+    : screen === "community" ? <CommunityView userName={manualProfile?.fullName ?? user?.name ?? "OMNI LIFE user"} email={manualProfile?.email ?? user?.email ?? ""} isArabic={isArabic} initialPlan={checkoutPlan} onToast={setToast} />
+    : screen === "admin" ? (isAdmin ? <AdminDashboardView isArabic={isArabic} onToast={setToast} /> : <View style={styles.emptyState}><Text style={styles.emptyTitle}>{t("هذه الصفحة مخصصة للمدير.", "This screen is restricted to the administrator.")}</Text></View>)
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
-  const navItems: { key: Exclude<Screen, "notifications">; label: string; icon: any }[] = [
+  const navItems: { key: Exclude<Screen, "notifications" | "admin">; label: string; icon: any }[] = [
     { key: "tasks", label: t("المهام", "Tasks"), icon: "task-alt" },
     { key: "habits", label: t("العادات", "Habits"), icon: "local-fire-department" },
     { key: "dashboard", label: t("الرئيسية", "Home"), icon: "dashboard" },
     { key: "finance", label: t("المال", "Money"), icon: "account-balance-wallet" },
+    { key: "community", label: t("مجتمع", "Community"), icon: "forum" },
     { key: "settings", label: t("إعدادات", "Settings"), icon: "settings" },
   ];
   const tabBottomInset = Math.max(insets.bottom, 14);
@@ -482,13 +496,14 @@ export function OmniLifeCenter() {
         {screen !== "notifications" ? <View style={[styles.tabBar, { paddingBottom: tabBottomInset, minHeight: 59 + tabBottomInset }]}>
           {(isArabic ? [...navItems].reverse() : navItems).map((item) => {
             const active = screen === item.key;
-            return <Pressable key={item.key} onPress={() => setScreen(item.key)} style={({ pressed }) => [styles.navItem, active && styles.navItemActive, pressed && styles.pressed]}>
+            return <Pressable key={item.key} onPress={() => item.key === "finance" ? openPremiumScreen("finance") : setScreen(item.key)} style={({ pressed }) => [styles.navItem, active && styles.navItemActive, pressed && styles.pressed]}>
               <Icon name={item.icon} size={20} color={active ? palette.cyan : palette.muted} />
               <Text style={[styles.navLabel, active && { color: palette.cyan }]}>{item.label}</Text>
             </Pressable>;
           })}
         </View> : null}
 
+        <SubscriptionPaywall visible={paywallVisible} isArabic={isArabic} onClose={() => setPaywallVisible(false)} onCheckout={(tier) => { setCheckoutPlan(tier); setPaywallVisible(false); setScreen("community"); }} />
         {toast ? <View style={styles.toast}><Icon name="check-circle" size={17} color={palette.emerald} /><Text style={styles.toastText}>{toast}</Text></View> : null}
 
         <Modal transparent visible={composer !== null} animationType="fade" onRequestClose={() => setComposer(null)}>

@@ -9,7 +9,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { scryptSync, timingSafeEqual } from "crypto";
 import * as db from "./db";
-import { dispatchNotificationCampaign } from "./notification-campaign-service";
+import { dispatchNotificationCampaign, sendSubscriptionStatusPush } from "./notification-campaign-service";
+import { storageGetSignedUrl, storagePut } from "./storage";
 import { manualLoginSchema, manualRegistrationSchema, telegramPasswordResetConfirmationSchema, telegramPasswordResetRequestSchema } from "../shared/manual-profile-validation.js";
 import * as supabase from "./supabase";
 
@@ -32,6 +33,17 @@ const campaignInputSchema = z.object({
 function campaignCron(scheduledAt: Date) {
   return `0 ${scheduledAt.getUTCMinutes()} ${scheduledAt.getUTCHours()} ${scheduledAt.getUTCDate()} ${scheduledAt.getUTCMonth() + 1} *`;
 }
+
+const feedbackInputSchema = z.object({ userName: z.string().trim().min(2).max(160), type: z.enum(["suggestion", "question"]), message: z.string().trim().min(5).max(2000) });
+const subscriptionInputSchema = z.object({ userName: z.string().trim().min(2).max(160), plan: z.enum(["pro_monthly", "pro_annual", "lifetime"]), amountEgp: z.number().int().positive().max(10_000), paymentMethod: z.enum(["instapay", "vodafone_cash"]), senderPhone: z.string().trim().min(7).max(32), receiptBase64: z.string().min(64).max(7_000_000), receiptContentType: z.enum(["image/jpeg", "image/png", "image/webp"]) });
+
+function requireSignedInIdentity(ctx: { user?: { id: number; email: string | null; name: string | null } | null; manualUserId?: number | null; manualUserEmail?: string | null }) {
+  const email = ctx.manualUserEmail ?? ctx.user?.email;
+  if (!email) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in before submitting this request." });
+  return { userId: ctx.user?.id ?? ctx.manualUserId ?? null, email: email.toLowerCase() };
+}
+
+function receiptExtension(contentType: "image/jpeg" | "image/png" | "image/webp") { return contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg"; }
 
 function matchesLegacyManualPassword(pin: string, pinSalt: string, pinHash: string) {
   const expected = Buffer.from(pinHash, "hex");
@@ -132,6 +144,38 @@ export const appRouter = router({
       return { success: true } as const;
     }),
   }),
+  feedback: router({
+    listSupportLinks: publicProcedure.query(() => db.listActiveSupportLinks()),
+    submit: publicProcedure.input(feedbackInputSchema).mutation(async ({ ctx, input }) => {
+      const identity = requireSignedInIdentity(ctx);
+      const submission = await db.createFeedbackSubmission({ userId: identity.userId, manualEmail: identity.email, userName: input.userName, type: input.type, message: input.message });
+      await db.recordFeatureUsage({ userId: identity.userId, manualEmail: identity.email, feature: "feedback" });
+      return submission;
+    }),
+  }),
+  subscriptions: router({
+    mine: publicProcedure.query(async ({ ctx }) => db.listSubscriptionsForEmail(requireSignedInIdentity(ctx).email)),
+    entitlement: publicProcedure.query(async ({ ctx }) => {
+      const identity = requireSignedInIdentity(ctx);
+      const [comped, subscription] = await Promise.all([
+        supabase.getManualProfileCompedAccess(identity.email).catch(() => false),
+        db.getEffectiveSubscriptionForEmail(identity.email),
+      ]);
+      return comped ? { tier: "comped" as const, isCompedFree: true, expiresAt: null } : { tier: subscription.tier, isCompedFree: false, expiresAt: subscription.expiresAt };
+    }),
+    submit: publicProcedure.input(subscriptionInputSchema).mutation(async ({ ctx, input }) => {
+      const identity = requireSignedInIdentity(ctx);
+      const expectedAmount = input.plan === "pro_monthly" ? 150 : input.plan === "pro_annual" ? 1200 : 3000;
+      if (input.amountEgp !== expectedAmount) throw new TRPCError({ code: "BAD_REQUEST", message: "The entered amount does not match the selected plan." });
+      const imageBytes = Buffer.from(input.receiptBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, ""), "base64");
+      if (imageBytes.length < 512 || imageBytes.length > 5 * 1024 * 1024) throw new TRPCError({ code: "BAD_REQUEST", message: "Receipt image must be between 512 bytes and 5 MB." });
+      const receipt = await storagePut(`subscription-receipts/${identity.email.replace(/[^a-z0-9]/gi, "_")}/${Date.now()}.${receiptExtension(input.receiptContentType)}`, imageBytes, input.receiptContentType);
+      const request = await db.createSubscriptionRequest({ userId: identity.userId, manualEmail: identity.email, userName: input.userName, plan: input.plan, amountEgp: input.amountEgp, paymentMethod: input.paymentMethod, senderPhone: input.senderPhone, receiptKey: receipt.key, receiptUrl: receipt.url });
+      await db.recordFeatureUsage({ userId: identity.userId, manualEmail: identity.email, feature: "subscription_request" });
+      try { await supabase.notifyTelegramAdministratorOfSubscription({ id: request.id, userName: request.userName, email: request.manualEmail, plan: request.plan, amountEgp: request.amountEgp, paymentMethod: request.paymentMethod, senderPhone: request.senderPhone, receiptUrl: await storageGetSignedUrl(receipt.key) }); } catch (error) { console.error("[Subscription] Telegram review notification deferred", error); }
+      return request;
+    }),
+  }),
   admin: router({
     audit: router({
       list: omniAdminProcedure.input(z.object({ limit: z.number().int().min(1).max(100).optional() }).optional()).query(({ input }) => db.listAdminAuditLogs(input?.limit ?? 30)),
@@ -166,6 +210,36 @@ export const appRouter = router({
         const delivery = await dispatchNotificationCampaign(campaign.id);
         await db.createAdminAuditLog({ actorUserId, action: "send_notification_campaign", targetType: "campaign", targetId: String(campaign.id), details: `${input.category}:${input.audience}:${delivery.accepted}` });
         return { ...campaign, delivery };
+      }),
+    }),
+    dashboard: router({
+      metrics: omniAdminProcedure.query(() => db.getAdministratorDashboardMetrics()),
+      feedback: omniAdminProcedure.query(() => db.listFeedbackSubmissions()),
+      setFeedbackStatus: omniAdminProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["new", "read", "resolved"]) })).mutation(async ({ ctx, input }) => {
+        await db.updateFeedbackStatus(input.id, input.status);
+        const actorUserId = ctx.user?.id ?? ctx.manualUserId;
+        if (actorUserId) await db.createAdminAuditLog({ actorUserId, action: "review_feedback", targetType: "feedback", targetId: String(input.id), details: input.status });
+        return { success: true } as const;
+      }),
+      supportLinks: omniAdminProcedure.query(() => db.listSupportLinksForAdmin()),
+      addSupportLink: omniAdminProcedure.input(z.object({ label: z.string().trim().min(2).max(120), url: z.string().url().max(1024), type: z.enum(["support", "faq"]) })).mutation(async ({ ctx, input }) => {
+        const actorUserId = ctx.user?.id ?? ctx.manualUserId;
+        if (!actorUserId) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator identity is unavailable." });
+        const link = await db.createSupportLink({ ...input, createdByUserId: actorUserId });
+        await db.createAdminAuditLog({ actorUserId, action: "add_support_link", targetType: "support_link", targetId: String(link.id), details: input.type });
+        return link;
+      }),
+      subscriptions: omniAdminProcedure.query(() => db.listSubscriptionRequests()),
+      reviewSubscription: omniAdminProcedure.input(z.object({ id: z.number().int().positive(), decision: z.enum(["approved", "rejected"]), note: z.string().trim().max(500).optional() })).mutation(async ({ ctx, input }) => {
+        const actorUserId = ctx.user?.id ?? ctx.manualUserId;
+        if (!actorUserId) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator identity is unavailable." });
+        const request = await db.reviewSubscriptionRequest(input.id, input.decision, actorUserId, input.note);
+        await db.createAdminAuditLog({ actorUserId, action: `${input.decision}_subscription`, targetType: "subscription", targetId: String(input.id), details: `${request.plan}:${request.manualEmail}` });
+        try { await sendSubscriptionStatusPush({ email: request.manualEmail, plan: request.plan, decision: input.decision }); } catch (error) { console.error("[Subscription] User push notification deferred", error); }
+        if (input.decision === "approved") {
+          try { await supabase.notifyTelegramSubscriptionApproved(request.userName); } catch (error) { console.error("[Subscription] Telegram approval notification deferred", error); }
+        }
+        return request;
       }),
     }),
   }),

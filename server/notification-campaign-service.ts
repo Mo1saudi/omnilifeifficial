@@ -59,3 +59,16 @@ export async function dispatchNotificationCampaign(campaignId: number) {
     throw error;
   }
 }
+
+/** Delivers an immediate subscription-status notice only to the applicant’s opted-in devices. */
+export async function sendSubscriptionStatusPush(input: { email: string; plan: "pro" | "pro_monthly" | "pro_annual" | "lifetime"; decision: "approved" | "rejected" }) {
+  const devices = await db.listActiveNotificationDevicesForManualEmail(input.email);
+  if (devices.length === 0) return { recipients: 0 };
+  const planLabel = input.plan === "lifetime" ? "Lifetime" : input.plan === "pro_annual" ? "Pro Annual" : "Pro Monthly";
+  const title = input.decision === "approved" ? "تم اعتماد اشتراكك" : "تمت مراجعة طلب اشتراكك";
+  const body = input.decision === "approved" ? `تم تفعيل خطة ${planLabel} في OMNI LIFE.` : "لم تتم الموافقة على الطلب. راجع الحالة داخل التطبيق.";
+  for (const batch of chunks(devices, 100)) {
+    await fetch(EXPO_PUSH_URL, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(batch.map((device) => ({ to: device.expoPushToken, title, body, sound: "default", data: { screen: "community", type: "subscription" } }))), signal: AbortSignal.timeout(25_000) });
+  }
+  return { recipients: devices.length };
+}

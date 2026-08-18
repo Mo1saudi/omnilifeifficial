@@ -1,6 +1,6 @@
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { adminAuditLogs, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, type AdminAuditLog, type InsertAdminAuditLog, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
+import { adminAuditLogs, featureUsageEvents, feedbackSubmissions, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, subscriptionRequests, supportLinks, type AdminAuditLog, type InsertAdminAuditLog, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -161,6 +161,12 @@ export async function listActiveNotificationDevices(audience: NotificationAudien
   return database.select().from(notificationDevices).where(filter);
 }
 
+export async function listActiveNotificationDevicesForManualEmail(email: string) {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(notificationDevices).where(and(eq(notificationDevices.active, true), eq(notificationDevices.optedIn, true), eq(notificationDevices.manualEmail, email.toLowerCase())));
+}
+
 export async function deactivateNotificationDevice(id: number) {
   const database = await getDb();
   if (!database) return;
@@ -208,4 +214,116 @@ export async function createNotificationCampaignDelivery(input: { campaignId: nu
   await database.insert(notificationCampaignDeliveries).values(input).onDuplicateKeyUpdate({
     set: { expoTicketId: input.expoTicketId ?? null, status: input.status, error: input.error ?? null },
   });
+}
+
+export async function createFeedbackSubmission(input: { userId?: number | null; manualEmail?: string | null; userName: string; type: "suggestion" | "question"; message: string }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for feedback");
+  const result = await database.insert(feedbackSubmissions).values({ ...input, manualEmail: input.manualEmail?.toLowerCase() ?? null });
+  const rows = await database.select().from(feedbackSubmissions).where(eq(feedbackSubmissions.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Feedback submission was not created");
+  return rows[0];
+}
+
+export async function listFeedbackSubmissions(limit = 50) {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(feedbackSubmissions).orderBy(desc(feedbackSubmissions.createdAt)).limit(limit);
+}
+
+export async function updateFeedbackStatus(id: number, status: "new" | "read" | "resolved") {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for feedback");
+  await database.update(feedbackSubmissions).set({ status, reviewedAt: status === "new" ? null : new Date() }).where(eq(feedbackSubmissions.id, id));
+}
+
+export async function createSupportLink(input: { label: string; url: string; type: "support" | "faq"; createdByUserId: number }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for support links");
+  const result = await database.insert(supportLinks).values(input);
+  const rows = await database.select().from(supportLinks).where(eq(supportLinks.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Support link was not created");
+  return rows[0];
+}
+
+export async function listActiveSupportLinks() {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(supportLinks).where(eq(supportLinks.active, true)).orderBy(desc(supportLinks.createdAt));
+}
+
+export async function listSupportLinksForAdmin() {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(supportLinks).orderBy(desc(supportLinks.createdAt));
+}
+
+export async function recordFeatureUsage(input: { userId?: number | null; manualEmail?: string | null; feature: string }) {
+  const database = await getDb();
+  if (!database) return;
+  await database.insert(featureUsageEvents).values({ userId: input.userId ?? null, manualEmail: input.manualEmail?.toLowerCase() ?? null, feature: input.feature });
+}
+
+export async function createSubscriptionRequest(input: { userId?: number | null; manualEmail: string; userName: string; plan: "pro" | "pro_monthly" | "pro_annual" | "lifetime"; amountEgp: number; paymentMethod: "instapay" | "vodafone_cash"; senderPhone: string; receiptKey: string; receiptUrl: string }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for subscription requests");
+  const result = await database.insert(subscriptionRequests).values({ ...input, manualEmail: input.manualEmail.toLowerCase() });
+  const rows = await database.select().from(subscriptionRequests).where(eq(subscriptionRequests.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Subscription request was not created");
+  return rows[0];
+}
+
+export async function getSubscriptionRequest(id: number) {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(subscriptionRequests).where(eq(subscriptionRequests.id, id)).limit(1);
+  return rows[0];
+}
+
+export async function listSubscriptionRequests(limit = 50) {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(subscriptionRequests).orderBy(desc(subscriptionRequests.createdAt)).limit(limit);
+}
+
+export async function listSubscriptionsForEmail(email: string) {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(subscriptionRequests).where(eq(subscriptionRequests.manualEmail, email.toLowerCase())).orderBy(desc(subscriptionRequests.createdAt));
+}
+
+export async function getEffectiveSubscriptionForEmail(email: string) {
+  const requests = await listSubscriptionsForEmail(email);
+  const approved = requests.filter((request) => request.status === "approved");
+  const lifetime = approved.find((request) => request.plan === "lifetime");
+  if (lifetime) return { tier: "lifetime" as const, expiresAt: null, request: lifetime };
+  const now = Date.now();
+  const active = approved.find((request) => request.entitlementExpiresAt && request.entitlementExpiresAt.getTime() > now);
+  if (!active) return { tier: "free" as const, expiresAt: null, request: null };
+  return { tier: active.plan === "pro_annual" ? "pro_annual" as const : "pro_monthly" as const, expiresAt: active.entitlementExpiresAt?.toISOString() ?? null, request: active };
+}
+
+export async function reviewSubscriptionRequest(id: number, decision: "approved" | "rejected", reviewerId: number, reviewNote?: string) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for subscription review");
+  const request = await getSubscriptionRequest(id);
+  if (!request || request.status !== "pending") throw new Error("Subscription request is unavailable for review");
+  const now = new Date();
+  const entitlementDays = request.plan === "pro_annual" ? 365 : request.plan === "pro" || request.plan === "pro_monthly" ? 30 : null;
+  const entitlementExpiresAt = decision === "approved" && entitlementDays ? new Date(now.getTime() + entitlementDays * 24 * 60 * 60 * 1000) : null;
+  await database.update(subscriptionRequests).set({ status: decision, reviewedByUserId: reviewerId, reviewNote: reviewNote?.trim() || null, reviewedAt: now, activatedAt: decision === "approved" ? now : null, entitlementExpiresAt }).where(eq(subscriptionRequests.id, id));
+  return { ...request, status: decision, reviewedByUserId: reviewerId, reviewNote: reviewNote?.trim() || null, reviewedAt: now, activatedAt: decision === "approved" ? now : null, entitlementExpiresAt };
+}
+
+export async function getAdministratorDashboardMetrics() {
+  const database = await getDb();
+  if (!database) return { manualUsers: 0, oauthUsers: 0, pendingFeedback: 0, pendingSubscriptions: 0, topFeatures: [] as Array<{ feature: string; total: number }> };
+  const [[manual], [oauth], [feedback], [subscriptions], features] = await Promise.all([
+    database.select({ total: count() }).from(manualProfiles),
+    database.select({ total: count() }).from(users),
+    database.select({ total: count() }).from(feedbackSubmissions).where(eq(feedbackSubmissions.status, "new")),
+    database.select({ total: count() }).from(subscriptionRequests).where(eq(subscriptionRequests.status, "pending")),
+    database.select({ feature: featureUsageEvents.feature, total: sql<number>`count(*)` }).from(featureUsageEvents).groupBy(featureUsageEvents.feature).orderBy(desc(sql`count(*)`)).limit(6),
+  ]);
+  return { manualUsers: Number(manual?.total ?? 0), oauthUsers: Number(oauth?.total ?? 0), pendingFeedback: Number(feedback?.total ?? 0), pendingSubscriptions: Number(subscriptions?.total ?? 0), topFeatures: features.map((row) => ({ feature: row.feature, total: Number(row.total) })) };
 }

@@ -29,6 +29,20 @@
       "when": 1787091167409,
       "tag": "0003_thankful_white_tiger",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1787092127660,
+      "tag": "0004_workable_millenium_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1787092549408,
+      "tag": "0005_closed_wolf_cub",
+      "breakpoints": true
     }
   ]
 }
