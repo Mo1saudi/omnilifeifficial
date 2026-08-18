@@ -29,6 +29,15 @@ type TelegramLinkCodeRow = {
   expires_at: string;
 };
 
+type TelegramRecoverySession = {
+  chat_id: string | number;
+  state: "awaiting_name" | "awaiting_birth_date" | "awaiting_email";
+  full_name: string | null;
+  birth_date: string | null;
+  attempts: number;
+  expires_at: string;
+};
+
 export type PublicSupabaseProfile = {
   id: string;
   fullName: string;
@@ -53,6 +62,7 @@ const supabaseUrl = process.env.SUPABASE_URL ?? "";
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
 const codeTtlMs = 10 * 60 * 1000;
+const telegramRecoverySessionTtlMs = 10 * 60 * 1000;
 
 if (!supabaseUrl || !supabaseServiceRoleKey) {
   throw new Error("Supabase server credentials are required.");
@@ -60,10 +70,30 @@ if (!supabaseUrl || !supabaseServiceRoleKey) {
 
 const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  global: { headers: { Authorization: `Bearer ${supabaseServiceRoleKey}` } },
 });
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
+}
+
+function normalizeName(name: string) {
+  return name
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase();
+}
+
+function isValidBirthDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed < new Date();
+}
+
+function isValidEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 function hashSensitiveValue(value: string) {
@@ -241,6 +271,132 @@ async function sendTelegramMessage(chatId: string | number, text: string) {
   if (!response.ok || !body.ok) throw new Error("Unable to deliver the Telegram message.");
 }
 
+const botUsageGuide = [
+  "مرحبًا بك في بوت OMNI LIFE.",
+  "",
+  "ربط الحساب: افتح رابط الربط الذي يظهر لك داخل التطبيق، ثم اضغط Start في Telegram.",
+  "",
+  "استعادة كلمة السر: أرسل /reset_password. سيطلب منك البوت الاسم الكامل، ثم تاريخ الميلاد بصيغة YYYY-MM-DD، ثم البريد الإلكتروني.",
+  "",
+  "بعد التحقق سيرسل لك البوت رمزًا مؤقتًا صالحًا لمدة 10 دقائق لتعيين كلمة سر جديدة. لا يمكن للبوت عرض كلمة السر القديمة أو إرسالها.",
+  "",
+  "للإلغاء في أي وقت أرسل /cancel.",
+].join("\n");
+
+async function clearTelegramRecoveryConversation(chatId: string | number) {
+  await supabase.from("telegram_recovery_sessions").delete().eq("chat_id", chatId);
+}
+
+async function startTelegramRecoveryConversation(chatId: string | number) {
+  const { error } = await supabase.from("telegram_recovery_sessions").upsert({
+    chat_id: chatId,
+    state: "awaiting_name",
+    full_name: null,
+    birth_date: null,
+    attempts: 0,
+    expires_at: new Date(Date.now() + telegramRecoverySessionTtlMs).toISOString(),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "chat_id" });
+  if (error) throw new Error("Unable to start Telegram password recovery.");
+  await sendTelegramMessage(chatId, "سنساعدك على استعادة كلمة السر بأمان.\n\n1/3 اكتب اسمك الكامل كما هو مسجل في OMNI LIFE.");
+}
+
+async function getTelegramRecoveryConversation(chatId: string | number) {
+  const { data, error } = await supabase
+    .from("telegram_recovery_sessions")
+    .select("chat_id, state, full_name, birth_date, attempts, expires_at")
+    .eq("chat_id", chatId)
+    .maybeSingle();
+  if (error) throw new Error("Unable to read Telegram password recovery.");
+  return data as TelegramRecoverySession | null;
+}
+
+async function recordTelegramRecoveryFailure(session: TelegramRecoverySession) {
+  const attempts = session.attempts + 1;
+  if (attempts >= 5) {
+    await clearTelegramRecoveryConversation(session.chat_id);
+    await sendTelegramMessage(session.chat_id, "تعذر التحقق بعد عدة محاولات. ابدأ من جديد بإرسال /reset_password.");
+    return;
+  }
+  await supabase.from("telegram_recovery_sessions").update({
+    attempts,
+    state: "awaiting_name",
+    full_name: null,
+    birth_date: null,
+    updated_at: new Date().toISOString(),
+  }).eq("chat_id", session.chat_id);
+  await sendTelegramMessage(session.chat_id, "لم نتمكن من التحقق من البيانات. حاول مرة أخرى.\n\n1/3 اكتب اسمك الكامل كما هو مسجل في OMNI LIFE.");
+}
+
+async function continueTelegramRecoveryConversation(chatId: string | number, text: string) {
+  const session = await getTelegramRecoveryConversation(chatId);
+  if (!session) return false;
+  if (new Date(session.expires_at).getTime() <= Date.now()) {
+    await clearTelegramRecoveryConversation(chatId);
+    await sendTelegramMessage(chatId, "انتهت مهلة التحقق. أرسل /reset_password للبدء من جديد.");
+    return true;
+  }
+
+  if (session.state === "awaiting_name") {
+    const fullName = text.trim();
+    if (fullName.length < 2 || fullName.length > 160) {
+      await sendTelegramMessage(chatId, "اكتب الاسم الكامل كما هو مسجل في OMNI LIFE.");
+      return true;
+    }
+    await supabase.from("telegram_recovery_sessions").update({
+      state: "awaiting_birth_date",
+      full_name: fullName,
+      updated_at: new Date().toISOString(),
+    }).eq("chat_id", chatId);
+    await sendTelegramMessage(chatId, "2/3 اكتب تاريخ ميلادك بصيغة YYYY-MM-DD، مثال: 1995-06-14.");
+    return true;
+  }
+
+  if (session.state === "awaiting_birth_date") {
+    const birthDate = text.trim();
+    if (!isValidBirthDate(birthDate)) {
+      await sendTelegramMessage(chatId, "صيغة تاريخ الميلاد غير صحيحة. استخدم YYYY-MM-DD، مثال: 1995-06-14.");
+      return true;
+    }
+    await supabase.from("telegram_recovery_sessions").update({
+      state: "awaiting_email",
+      birth_date: birthDate,
+      updated_at: new Date().toISOString(),
+    }).eq("chat_id", chatId);
+    await sendTelegramMessage(chatId, "3/3 اكتب البريد الإلكتروني المسجل في OMNI LIFE.");
+    return true;
+  }
+
+  const email = normalizeEmail(text);
+  if (!isValidEmail(email) || !session.full_name || !session.birth_date) {
+    await recordTelegramRecoveryFailure(session);
+    return true;
+  }
+  const profile = await findProfileByEmail(email);
+  const identityMatches = Boolean(
+    profile?.auth_user_id
+    && profile.name
+    && profile.birth_date
+    && normalizeName(profile.name) === normalizeName(session.full_name)
+    && profile.birth_date === session.birth_date,
+  );
+  if (!identityMatches || !profile?.auth_user_id) {
+    await recordTelegramRecoveryFailure(session);
+    return true;
+  }
+  const { error: linkError } = await supabase
+    .from("profiles")
+    .update({ telegram_chat_id: chatId, updated_at: new Date().toISOString() })
+    .eq("auth_user_id", profile.auth_user_id);
+  if (linkError) {
+    await recordTelegramRecoveryFailure(session);
+    return true;
+  }
+  await clearTelegramRecoveryConversation(chatId);
+  await issuePasswordRecoveryCode(profile.auth_user_id, chatId);
+  return true;
+}
+
 async function issuePasswordRecoveryCode(userId: string, chatId: string | number) {
   const code = createSixDigitCode();
   const expiresAt = new Date(Date.now() + codeTtlMs).toISOString();
@@ -313,7 +469,10 @@ export async function createTelegramLinkChallenge(email: string, pin: string) {
     code_hash: hashSensitiveValue(code),
     expires_at: expiresAt,
   });
-  if (error) throw new Error("Unable to create the Telegram link code.");
+  if (error) {
+    console.error("[Telegram] Unable to create link code", error);
+    throw new Error(`Unable to create the Telegram link code: ${error.message}`);
+  }
   const username = await getTelegramBotUsername();
   return { code, botUsername: username, expiresAt };
 }
@@ -354,21 +513,21 @@ export async function handleTelegramUpdate(update: unknown) {
       : "رمز الربط غير صالح أو انتهت صلاحيته. أنشئ رمزًا جديدًا من تطبيق OMNI LIFE.");
     return;
   }
-  if (/^\/reset_password(?:@\w+)?$/i.test(text)) {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("auth_user_id")
-      .eq("telegram_chat_id", chatId)
-      .maybeSingle();
-    const profile = data as { auth_user_id?: string | null } | null;
-    if (error || !profile?.auth_user_id) {
-      await sendTelegramMessage(chatId, "اربط هذا الحساب أولًا من تطبيق OMNI LIFE، ثم أرسل الأمر /reset_password مرة أخرى.");
-      return;
-    }
-    await issuePasswordRecoveryCode(profile.auth_user_id, chatId);
+  if (/^\/(?:start|help)(?:@\w+)?$/i.test(text)) {
+    await sendTelegramMessage(chatId, botUsageGuide);
     return;
   }
-  await sendTelegramMessage(chatId, "مرحبًا بك في OMNI LIFE. لربط حسابك استخدم الرابط الذي يظهر في التطبيق، ولاستعادة كلمة السر أرسل /reset_password.");
+  if (/^\/cancel(?:@\w+)?$/i.test(text)) {
+    await clearTelegramRecoveryConversation(chatId);
+    await sendTelegramMessage(chatId, "تم إلغاء عملية استعادة كلمة السر. أرسل /reset_password عندما تكون مستعدًا.");
+    return;
+  }
+  if (/^\/reset_password(?:@\w+)?$/i.test(text)) {
+    await startTelegramRecoveryConversation(chatId);
+    return;
+  }
+  if (await continueTelegramRecoveryConversation(chatId, text)) return;
+  await sendTelegramMessage(chatId, botUsageGuide);
 }
 
 export function getTelegramWebhookSecret() {

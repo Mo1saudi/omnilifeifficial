@@ -50,3 +50,8 @@
 - [x] Validate data protection, account recovery, and external integration behavior end to end.
 - [x] Add secure Telegram account linking for Supabase-authenticated users.
 - [ ] Review and approve Row Level Security policies for the pre-existing public Supabase tables before enabling RLS globally.
+- [ ] Perform a safe end-to-end Telegram linking test with a designated real OMNI LIFE account.
+- [ ] Perform a one-time Telegram password-recovery test and verify the account remains accessible.
+- [x] Require verified full name, birth date, and email before issuing a Telegram one-time password-reset code.
+- [x] Add clear Arabic instructions explaining Telegram linking, bot commands, and secure password recovery.
+- [x] Deliver all Telegram recovery guidance and verification prompts inside the bot conversation rather than in the mobile application.
