@@ -14,8 +14,10 @@ import {
   View,
   Platform,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { FixedBackControl } from "@/components/fixed-back-control";
 import { FocusedDashboard } from "@/components/home/focused-dashboard";
 import { NotificationControlPanel } from "@/components/notification-control-panel";
 import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
@@ -149,6 +151,7 @@ function ScreenTitle({ title, subtitle, action }: { title: string; subtitle?: st
 }
 
 export function OmniLifeCenter() {
+  const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [isArabic, setIsArabic] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -313,6 +316,7 @@ export function OmniLifeCenter() {
     { key: "finance", label: t("المال", "Money"), icon: "account-balance-wallet" },
     { key: "advisor", label: t("المستشار", "Advisor"), icon: "psychology" },
   ];
+  const tabBottomInset = Math.max(insets.bottom, 14);
 
   return (
     <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-background" safeAreaClassName="bg-background">
@@ -337,7 +341,9 @@ export function OmniLifeCenter() {
 
         <View style={styles.main}>{content}</View>
 
-        {screen !== "notifications" ? <View style={styles.tabBar}>
+        {screen !== "dashboard" ? <FixedBackControl isArabic={isArabic} showAboveTabs={screen !== "notifications"} label={t("رجوع", "Back")} onPress={() => setScreen("dashboard")} /> : null}
+
+        {screen !== "notifications" ? <View style={[styles.tabBar, { paddingBottom: tabBottomInset, minHeight: 59 + tabBottomInset }]}>
           {navItems.map((item) => {
             const active = screen === item.key;
             return <Pressable key={item.key} onPress={() => setScreen(item.key)} style={({ pressed }) => [styles.navItem, active && styles.navItemActive, pressed && styles.pressed]}>

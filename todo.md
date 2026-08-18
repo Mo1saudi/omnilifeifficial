@@ -17,3 +17,5 @@
 - [x] Optimize the OMNI LIFE logo assets below the checkpoint media-size limit without changing the brand identity.
 - [x] Restore the development preview after the reported maintenance placeholder screen.
 - [x] Guard native notification-response APIs so the web preview cannot invoke unavailable Expo notification methods.
+- [x] Elevate the bottom tab bar above phone system controls and safe-area obstruction.
+- [x] Add a consistent back action to every secondary OMNI LIFE page.
