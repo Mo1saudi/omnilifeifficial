@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBankSms } from "../lib/bank-sms-parser";
+import { classifyBankSmsTransaction, parseBankSms } from "../lib/bank-sms-parser";
 import { assessOverspending } from "../lib/overspending-rules";
 
 describe("bank SMS parser", () => {
@@ -28,6 +28,15 @@ describe("bank SMS parser", () => {
       expect(parsed?.amount, sample.body).toBe(sample.amount);
       expect(parsed?.direction, sample.body).toBe(sample.direction);
     }
+  });
+
+  it("classifies extracted merchants across Arabic and English finance categories", () => {
+    expect(classifyBankSmsTransaction("Carrefour Market", "Purchase of EGP 300 at Carrefour Market", "expense")).toBe("food");
+    expect(classifyBankSmsTransaction("Uber Trip", "Debit EGP 95 at Uber Trip", "expense")).toBe("transport");
+    expect(classifyBankSmsTransaction("صيدلية الشفاء", "تم خصم ١٢٠ ج.م لدى صيدلية الشفاء", "expense")).toBe("health");
+    expect(classifyBankSmsTransaction("Vodafone Cash", "خصم 50 ج.م فودافون", "expense")).toBe("utilities");
+    expect(classifyBankSmsTransaction("Salary", "EGP 5000 credited from Salary", "income")).toBe("income");
+    expect(classifyBankSmsTransaction("Unknown Seller", "Purchase of EGP 10 at Unknown Seller", "expense")).toBe("other");
   });
 });
 

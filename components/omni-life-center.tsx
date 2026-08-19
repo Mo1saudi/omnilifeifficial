@@ -45,6 +45,7 @@ import { canAddRecurringFinanceEntry, FREE_RECURRING_FINANCE_LIMIT, type Recurri
 import { isRecordedOnDate, parsePositiveEgpAmount } from "@/lib/daily-expense-rules";
 import { cancelRecurringFinanceReminders, scheduleRecurringFinanceReminder } from "@/lib/recurring-finance-reminders";
 import { scanRecentBankSms } from "@/lib/bank-sms-tracker";
+import { getBankSmsCategoryLabel } from "@/lib/bank-sms-parser";
 import { assessOverspending, DEFAULT_DAILY_SPENDING_LIMIT_EGP } from "@/lib/overspending-rules";
 import { canAccessPremiumFeature, hasPremiumAccess } from "@/lib/subscription-guard";
 import { habitDailyTarget, scheduleHabitReminderTimes, scheduleTaskReminderOffsets, TASK_REMINDER_OPTIONS, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
@@ -612,7 +613,7 @@ export function OmniLifeCenter() {
         setToast(t("لا توجد معاملات بنكية جديدة قابلة للاستيراد.", "No new bank transactions were available to import."));
         return;
       }
-      const importedExpenses: Subscription[] = newTransactions.map((transaction) => ({ id: `sms-${transaction.fingerprint}`, title: transaction.merchant, amount: transaction.amount, category: transaction.direction === "expense" ? t("مصروف تلقائي عبر SMS", "Automatic SMS expense") : t("دخل تلقائي عبر SMS", "Automatic SMS income"), wasteful: false, kind: "daily_expense", recordedAt: transaction.occurredAt, source: "sms", smsFingerprint: transaction.fingerprint, transactionDirection: transaction.direction }));
+      const importedExpenses: Subscription[] = newTransactions.map((transaction) => ({ id: `sms-${transaction.fingerprint}`, title: transaction.merchant, amount: transaction.amount, category: getBankSmsCategoryLabel(transaction.category, isArabic), wasteful: false, kind: "daily_expense", recordedAt: transaction.occurredAt, source: "sms", smsFingerprint: transaction.fingerprint, transactionDirection: transaction.direction }));
       setSubs((current) => [...importedExpenses, ...current]);
       setToast(t(`تمت إضافة ${importedExpenses.length} معاملة تلقائيًا من الرسائل البنكية.`, `${importedExpenses.length} bank transactions were added automatically.`));
       const now = new Date();
