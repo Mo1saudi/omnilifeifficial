@@ -92,6 +92,12 @@
 - [x] Repair the relationships contact-import flow with clear permission handling, reliable contact normalization, and useful failure states.
 - [x] Replace the displayed manual-payment phone number with user-provided InstaPay and Vodafone Cash payment-link buttons after method selection.
 - [x] Display financial transactions and monetary amounts across OMNI LIFE in Egyptian pounds (EGP) rather than dollars.
+- [x] Add a confirmed deletion action for habits.
+- [x] Add confirmed deletion actions for financial transactions and recurring financial entries.
+- [x] Add recurring financial entry creation for installments, savings circles, and subscriptions.
+- [x] Enforce a five-recurring-entry limit for Free accounts and unlimited recurring entries for paid or complimentary accounts.
+- [x] Separate Ideas and Relationships from Finance into dedicated OMNI LIFE screens with direct navigation.
+- [x] Reframe the administrator area as an app-control dashboard separate from ordinary account settings and profile controls.
 - [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
 - [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.
