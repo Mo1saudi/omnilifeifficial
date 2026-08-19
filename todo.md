@@ -118,3 +118,4 @@
 - [x] Add daily-expense capture as a primary Finance workflow and include it in the daily financial summary.
 - [x] Add daily, selected-day monthly, and yearly reminder scheduling for recurring financial commitments.
 - [x] Add optional commitment end dates, editable reminder schedules, pause/resume controls, and user-defined early-alert offsets.
+- [x] Add quick early-alert choices, expired-commitment renewal controls, and a monthly upcoming-commitment summary.
