@@ -122,3 +122,4 @@
 - [x] Assess and implement a consent-based Android bank-SMS expense parser with local transaction tracking and overspending alerts where platform policy permits.
 - [x] Validate the bank-SMS parser against an expanded synthetic Arabic and English corpus, correct extraction defects, and document the measured result.
 - [x] Add merchant and payee keyword classification to SMS-extracted transactions, with deterministic Arabic and English coverage.
+- [x] Investigate and repair the reported administrator manual-login rejection for the configured account credentials.
