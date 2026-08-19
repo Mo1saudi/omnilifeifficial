@@ -123,7 +123,7 @@ function Metric({ label, value, color }: { label: string; value: string; color: 
 }
 
 function SectionCard({ label, hint, icon, color, onPress }: { label: string; hint: string; icon: keyof typeof MaterialIcons.glyphMap; color: string; onPress: () => void }) {
-  return <Pressable onPress={onPress} style={({ pressed }) => [styles.sectionItem, { borderColor: `${color}42` }, pressed && styles.pressed]}><View style={styles.sectionItemHead}><View style={[styles.sectionIcon, { backgroundColor: `${color}18` }]}><MaterialIcons name={icon} size={20} color={color} /></View><View style={[styles.sectionArrow, { backgroundColor: `${color}12` }]}><MaterialIcons name="arrow-back" size={15} color={color} /></View></View><Text style={styles.sectionLabel}>{label}</Text><Text style={styles.sectionHint}>{hint}</Text><View style={[styles.sectionCta, { backgroundColor: `${color}12` }]}><Text style={[styles.sectionCtaText, { color }]}>{"فتح القسم"}</Text></View></Pressable>;
+  return <Pressable onPress={onPress} style={({ pressed }) => [styles.sectionItem, { borderColor: `${color}42` }, pressed && styles.pressed]}><View style={styles.sectionItemHead}><View style={[styles.sectionIcon, { backgroundColor: `${color}18` }]}><MaterialIcons name={icon} size={17} color={color} /></View><View style={[styles.sectionArrow, { backgroundColor: `${color}12` }]}><MaterialIcons name="arrow-back" size={13} color={color} /></View></View><Text style={styles.sectionLabel} numberOfLines={1}>{label}</Text><Text style={styles.sectionHint} numberOfLines={1}>{hint}</Text></Pressable>;
 }
 
 function Choice({ label, icon, selected, color, onPress }: { label: string; icon: keyof typeof MaterialIcons.glyphMap; selected: boolean; color: string; onPress: () => void }) {
@@ -163,17 +163,15 @@ const styles = StyleSheet.create({
   choiceRow: { flexDirection: "row", gap: 7 },
   choice: { flex: 1, minHeight: 34, borderRadius: 10, borderWidth: 1, borderColor: "rgba(255,255,255,0.09)", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 5 },
   choiceText: { color: colors.muted, fontSize: 9, fontWeight: "900" },
-  sectionCard: { borderRadius: 20, padding: 14, gap: 7, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(56,216,255,0.20)" },
+  sectionCard: { borderRadius: 20, padding: 13, gap: 6, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(56,216,255,0.20)" },
   quickTitle: { color: colors.ink, fontSize: 14, fontWeight: "900" },
   quickText: { color: colors.muted, fontSize: 10, lineHeight: 15 },
-  sectionGrid: { flexDirection: "row", flexWrap: "wrap", columnGap: 9, rowGap: 9, marginTop: 7, justifyContent: "space-between" },
-  sectionItem: { width: "48.5%", minHeight: 136, borderRadius: 17, padding: 12, gap: 6, backgroundColor: "rgba(255,255,255,0.035)", borderWidth: 1, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 7, elevation: 2 },
+  sectionGrid: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 8, marginTop: 6, justifyContent: "space-between" },
+  sectionItem: { width: "48.5%", minHeight: 88, borderRadius: 15, padding: 10, gap: 4, backgroundColor: "rgba(255,255,255,0.035)", borderWidth: 1, shadowColor: "#000", shadowOpacity: 0.10, shadowRadius: 6, elevation: 1 },
   sectionItemHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  sectionIcon: { width: 39, height: 39, borderRadius: 13, alignItems: "center", justifyContent: "center" },
-  sectionArrow: { width: 27, height: 27, borderRadius: 9, alignItems: "center", justifyContent: "center" },
-  sectionLabel: { color: colors.ink, fontSize: 13, fontWeight: "900", textAlign: "right", marginTop: 2 },
-  sectionHint: { color: colors.muted, fontSize: 9, lineHeight: 13, minHeight: 26, textAlign: "right" },
-  sectionCta: { alignSelf: "flex-start", borderRadius: 7, paddingHorizontal: 7, paddingVertical: 4 },
-  sectionCtaText: { fontSize: 8, fontWeight: "900" },
+  sectionIcon: { width: 31, height: 31, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  sectionArrow: { width: 22, height: 22, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  sectionLabel: { color: colors.ink, fontSize: 11, lineHeight: 15, fontWeight: "900", textAlign: "right", marginTop: 1 },
+  sectionHint: { color: colors.muted, fontSize: 8, lineHeight: 12, textAlign: "right" },
   pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
 });
