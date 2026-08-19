@@ -140,3 +140,6 @@
 - [x] Add consented ambient focus-audio controls that pause automatically during Pomodoro breaks.
 - [x] Add section-specific notification channels, sound-preference persistence, and in-settings notification-sound previews.
 - [x] Add persisted settings for customized Pomodoro, short-break, and long-break durations, and apply them to all focus cycles.
+- [x] Persist authenticated manual user sessions securely so returning users do not need to sign in on every app launch.
+- [x] Add an opt-in Do Not Disturb setting that activates only while a focus session is running, with device-specific fallbacks and clear limitation messaging.
+- [x] Add task project and tag metadata, tag selection in task planning, and focus-session time tracking grouped by project and tags.

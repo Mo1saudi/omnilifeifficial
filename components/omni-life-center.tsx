@@ -60,6 +60,7 @@ import { captureCurrentTaskLocation, registerTaskGeofences, type TaskLocation } 
 import { buildEnergyMatrix, chooseTunnelTask, createMicroGoalTitle, getMissedTaskIds, tomorrowAt, type EnergyImpact, type IfThenPlan } from "@/lib/behavioral-recovery";
 import { loadSoundPreferences, previewNotificationSound, saveSoundPreferences, type NotificationSoundSection } from "@/lib/notification-sound-service";
 import { DEFAULT_POMODORO_DURATIONS, normalizePomodoroDurations, type PomodoroDurations } from "@/lib/pomodoro-engine";
+import { requestFocusDndAccess, setFocusDoNotDisturb } from "@/lib/focus-do-not-disturb";
 import { canAccessPremiumFeature, hasPremiumAccess } from "@/lib/subscription-guard";
 import { habitDailyTarget, scheduleHabitReminderTimes, scheduleTaskReminderOffsets, TASK_REMINDER_OPTIONS, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
@@ -87,6 +88,8 @@ type Task = {
   isMicroGoal?: boolean;
   estimatedPomodoros?: number;
   completedPomodoros?: number;
+  project?: string;
+  tags?: string[];
   steps?: { id: string; title: string; done: boolean }[];
 };
 
@@ -101,6 +104,7 @@ const CATEGORY_BUDGET_ALERTS_STORAGE_KEY = "omni-life:category-budget-alerts:v1"
 const GAMIFICATION_STORAGE_KEY = "omni-life:gamification:v1";
 const EVENING_CLOSURE_STORAGE_KEY = "omni-life:evening-closure:v1";
 const POMODORO_DURATIONS_STORAGE_KEY = "omni-life:pomodoro-durations:v1";
+const FOCUS_DND_STORAGE_KEY = "omni-life:focus-dnd:v1";
 
 const palette = {
   canvas: "#07111F",
@@ -267,10 +271,23 @@ export function OmniLifeCenter() {
   const [eveningClosureHydrated, setEveningClosureHydrated] = useState(false);
   const [customNotificationSounds, setCustomNotificationSounds] = useState(true);
   const [pomodoroDurations, setPomodoroDurations] = useState<PomodoroDurations>(DEFAULT_POMODORO_DURATIONS);
+  const [focusDndEnabled, setFocusDndEnabled] = useState(false);
   const eveningClosureNotificationId = useRef<string | null>(null);
   const behavioralStateApplied = useRef(false);
 
   const t = (ar: string, en: string) => (isArabic ? ar : en);
+  const handleFocusDndChange = useCallback((active: boolean) => {
+    if (!focusDndEnabled) return;
+    void setFocusDoNotDisturb(active).then((applied) => {
+      if (active && !applied) setToast(t("لم يتوفر إذن عدم الإزعاج بعد. امنحه من الإعدادات أو واصل التركيز دون تفعيله.", "Do Not Disturb access is not ready. Grant it in Settings or continue focusing without it."));
+    }).catch(() => undefined);
+  }, [focusDndEnabled, isArabic]);
+  const openFocusDndAccess = () => {
+    void requestFocusDndAccess().then((result) => {
+      if (result === "unavailable") setToast(t("عدم الإزعاج التلقائي يتوفر في نسخة Android مخصصة فقط.", "Automatic Do Not Disturb is available only in a custom Android build."));
+      else setToast(t("افتح إعدادات Android وامنح OMNI LIFE إذن عدم الإزعاج، ثم ارجع للتطبيق.", "Open Android Settings, grant OMNI LIFE Do Not Disturb access, then return to the app."));
+    });
+  };
   useEffect(() => {
     void loadSoundPreferences().then((preferences) => setCustomNotificationSounds(preferences.useCustomSounds));
   }, []);
@@ -283,6 +300,12 @@ export function OmniLifeCenter() {
   useEffect(() => {
     void AsyncStorage.setItem(POMODORO_DURATIONS_STORAGE_KEY, JSON.stringify(pomodoroDurations));
   }, [pomodoroDurations]);
+  useEffect(() => {
+    void AsyncStorage.getItem(FOCUS_DND_STORAGE_KEY).then((stored) => setFocusDndEnabled(stored === "true"));
+  }, []);
+  useEffect(() => {
+    void AsyncStorage.setItem(FOCUS_DND_STORAGE_KEY, String(focusDndEnabled));
+  }, [focusDndEnabled]);
   const unreadCount = notifications.filter((item) => !item.read).length;
   const adminEmail = user?.email ?? manualProfile?.email ?? null;
   const isAdmin = isAuthorizedOmniAdmin(adminEmail);
@@ -304,6 +327,7 @@ export function OmniLifeCenter() {
   const gamificationQuery = trpc.gamification.current.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
   const saveGamificationMutation = trpc.gamification.save.useMutation();
   const behavioralStateQuery = trpc.behavioralState.current.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
+  const focusTimeSummaryQuery = trpc.behavioralState.focusTimeSummary.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
   const saveBehavioralStateMutation = trpc.behavioralState.save.useMutation();
   const recordFocusSessionMutation = trpc.behavioralState.recordFocusSession.useMutation();
   const hasPlanningPremium = isAdmin || hasPremiumAccess(entitlementQuery.data);
@@ -566,14 +590,15 @@ export function OmniLifeCenter() {
     const remote = behavioralStateQuery.data;
     if (!remote || behavioralStateApplied.current) return;
     const parsePlan = (value: string | null) => { try { const parsed = value ? JSON.parse(value) as IfThenPlan : undefined; return parsed?.ifCondition && parsed?.thenAction ? parsed : undefined; } catch { return undefined; } };
-    if (remote.tasks.length) setTasks(remote.tasks.map((task) => ({ id: task.id, title: task.title, detail: task.detail ?? "", energy: task.energy, priority: task.priority, done: task.done, reschedules: task.reschedules, scheduledAt: task.scheduledAt?.toISOString(), ifThenPlan: parsePlan(task.ifThenPlan), energyImpact: task.energyImpact ?? undefined, isMicroGoal: task.isMicroGoal, estimatedPomodoros: task.estimatedPomodoros, completedPomodoros: task.completedPomodoros })));
+    const parseTags = (value: string | null) => { try { const parsed = value ? JSON.parse(value) : []; return Array.isArray(parsed) ? parsed.filter((tag): tag is string => typeof tag === "string") : []; } catch { return []; } };
+    if (remote.tasks.length) setTasks(remote.tasks.map((task) => ({ id: task.id, title: task.title, detail: task.detail ?? "", energy: task.energy, priority: task.priority, done: task.done, reschedules: task.reschedules, scheduledAt: task.scheduledAt?.toISOString(), ifThenPlan: parsePlan(task.ifThenPlan), energyImpact: task.energyImpact ?? undefined, isMicroGoal: task.isMicroGoal, estimatedPomodoros: task.estimatedPomodoros, completedPomodoros: task.completedPomodoros, project: task.project ?? undefined, tags: parseTags(task.tags) })));
     if (remote.habits.length) setHabits(remote.habits.map((habit) => ({ id: habit.id, title: habit.title, category: t("عادة مخصصة", "Custom habit"), detail: habit.detail ?? "", frequency: habit.frequency, reminderTimes: (() => { try { return JSON.parse(habit.reminderTimes) as string[]; } catch { return []; } })(), streak: habit.streak, emergency: false, ifThenPlan: parsePlan(habit.ifThenPlan), isMicroGoal: habit.isMicroGoal })));
     behavioralStateApplied.current = true;
   }, [behavioralStateQuery.data, t]);
 
   useEffect(() => {
     if (!manualReady || (!manualProfile && !isAuthenticated) || behavioralStateQuery.isLoading || !behavioralStateApplied.current) return;
-    void saveBehavioralStateMutation.mutateAsync({ tasks: tasks.map(({ id, title, detail, energy, priority, done, reschedules, scheduledAt, ifThenPlan, energyImpact, isMicroGoal, estimatedPomodoros, completedPomodoros }) => ({ id, title, detail, energy, priority, done, reschedules, scheduledAt, ifThenPlan, energyImpact, isMicroGoal, estimatedPomodoros, completedPomodoros })), habits: habits.map(({ id, title, detail, frequency, reminderTimes, streak, ifThenPlan, isMicroGoal }) => ({ id, title, detail, frequency, reminderTimes, streak, ifThenPlan, isMicroGoal })) }).catch(() => undefined);
+    void saveBehavioralStateMutation.mutateAsync({ tasks: tasks.map(({ id, title, detail, energy, priority, done, reschedules, scheduledAt, ifThenPlan, energyImpact, isMicroGoal, estimatedPomodoros, completedPomodoros, project, tags }) => ({ id, title, detail, energy, priority, done, reschedules, scheduledAt, ifThenPlan, energyImpact, isMicroGoal, estimatedPomodoros, completedPomodoros, project, tags })), habits: habits.map(({ id, title, detail, frequency, reminderTimes, streak, ifThenPlan, isMicroGoal }) => ({ id, title, detail, frequency, reminderTimes, streak, ifThenPlan, isMicroGoal })) }).catch(() => undefined);
   }, [behavioralStateQuery.isLoading, habits, isAuthenticated, manualProfile, manualReady, saveBehavioralStateMutation, tasks]);
 
   useEffect(() => {
@@ -694,10 +719,11 @@ export function OmniLifeCenter() {
   };
 
   const completePomodoroSession = (id: string, sessionIndex: number) => {
+    const task = tasks.find((item) => item.id === id);
     setTasks((current) => current.map((task) => task.id === id ? { ...task, completedPomodoros: Math.max(task.completedPomodoros ?? 0, sessionIndex) } : task));
     awardXp("pomodoro");
     setToast(t(`🍅 اكتملت جلسة التركيز ${sessionIndex}. ربحت 20 XP.`, `🍅 Focus session ${sessionIndex} complete. You earned 20 XP.`));
-    void recordFocusSessionMutation.mutateAsync({ taskId: id, sessionIndex, durationMinutes: pomodoroDurations.focusMinutes }).catch(() => undefined);
+    void recordFocusSessionMutation.mutateAsync({ taskId: id, sessionIndex, durationMinutes: pomodoroDurations.focusMinutes, project: task?.project, tags: task?.tags }).catch(() => undefined);
   };
 
   const extendPomodoroTask = (id: string) => {
@@ -777,7 +803,7 @@ export function OmniLifeCenter() {
 
   const createPlannedTask = (input: TaskDraftInput) => {
     const id = `task-${Date.now()}`;
-    const task: Task = { id, title: input.title, detail: input.detail || t("مهمة مجدولة جديدة", "New scheduled task"), energy: "medium", priority: "medium", done: false, reschedules: 0, scheduledAt: input.dueAt, reminderOffsets: input.reminderOffsets, location: input.location, ifThenPlan: input.ifThenPlan, estimatedPomodoros: input.estimatedPomodoros, completedPomodoros: 0 };
+    const task: Task = { id, title: input.title, detail: input.detail || t("مهمة مجدولة جديدة", "New scheduled task"), energy: "medium", priority: "medium", done: false, reschedules: 0, scheduledAt: input.dueAt, reminderOffsets: input.reminderOffsets, location: input.location, ifThenPlan: input.ifThenPlan, estimatedPomodoros: input.estimatedPomodoros, completedPomodoros: 0, project: input.project, tags: input.tags };
     setTasks((current) => [task, ...current]);
     setToast(t("تمت إضافة المهمة وجدولة تذكيراتها.", "Task and its reminders were scheduled."));
     void scheduleTaskReminderOffsets({ taskId: id, title: task.title, detail: task.detail, dueAt: new Date(input.dueAt), offsets: input.reminderOffsets }).then((scheduled) => {
@@ -1105,6 +1131,7 @@ export function OmniLifeCenter() {
       onDailyEnergyChange={setDailyEnergy}
       onDailyMoodChange={setDailyMood}
       gamification={gamification}
+      focusTimeSummary={focusTimeSummaryQuery.data}
     />
   );
 
@@ -1113,7 +1140,7 @@ export function OmniLifeCenter() {
 
   let content = screen === "dashboard" ? dashboard
     : screen === "tasks" ? <TasksView t={t} tasks={tasks} filter={taskFilter} setFilter={setTaskFilter} onToggle={toggleTask} onBreak={breakFriction} onApplyFallback={applyTaskFallback} onToggleStep={toggleStep} onReschedule={openTaskSchedule} onDelete={(id) => setTasks((current) => current.filter((task) => task.id !== id))} onAdd={() => setPlannerMode("task")} onOpenTunnel={() => setScreen("tunnel")} />
-    : screen === "tunnel" ? <TunnelVisionScreen isArabic={isArabic} task={tunnelTask} durations={pomodoroDurations} remaining={tasks.filter((task) => !task.done).length} onComplete={toggleTask} onPomodoroComplete={completePomodoroSession} onExtend={extendPomodoroTask} onDefer={deferTunnelTask} onExit={() => setScreen("tasks")} />
+    : screen === "tunnel" ? <TunnelVisionScreen isArabic={isArabic} task={tunnelTask} durations={pomodoroDurations} focusDndEnabled={focusDndEnabled} onFocusDndChange={handleFocusDndChange} remaining={tasks.filter((task) => !task.done).length} onComplete={toggleTask} onPomodoroComplete={completePomodoroSession} onExtend={extendPomodoroTask} onDefer={deferTunnelTask} onExit={() => setScreen("tasks")} />
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} completionCounts={habitCompletionCounts} isPremium={hasPlanningPremium} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onDelete={confirmHabitDeletion} onAdd={() => setPlannerMode("habit")} />
     : screen === "finance" ? <FinanceView t={t} tab="cashflow" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => setScreen("ideas")} onOpenRelationships={() => setScreen("relationships")} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onEditRecurring={editRecurringFinance} onToggleRecurringReminder={toggleRecurringFinanceReminder} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => { setExpenseAmount(""); setComposer("expense"); }} smsTracker={{ enabled: smsTrackerEnabled, dailyLimit: smsDailyLimit, scanning: isSmsScanRunning, onToggle: toggleBankSmsTracker, onDailyLimitChange: setSmsDailyLimit, onScan: () => { void importBankSmsTransactions(); } }} />
     : screen === "ideas" ? <FinanceView t={t} tab="ideas" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => undefined} onOpenRelationships={() => setScreen("relationships")} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer("idea")} />
@@ -1122,7 +1149,7 @@ export function OmniLifeCenter() {
     : screen === "community" ? <CommunityView userName={manualProfile?.fullName ?? user?.name ?? "OMNI LIFE user"} email={manualProfile?.email ?? user?.email ?? ""} isArabic={isArabic} initialPlan={checkoutPlan} onToast={setToast} />
     : screen === "weeklyReport" ? <WeeklyReportView t={t} report={weeklyReportQuery.data ?? null} preview={weeklyPreview} persona={weeklyPersona} onPersonaChange={setWeeklyPersona} loading={weeklyReportQuery.isLoading} />
     : screen === "admin" ? (isAdmin ? <AdminDashboardView isArabic={isArabic} onToast={setToast} /> : <View style={styles.emptyState}><Text style={styles.emptyTitle}>{t("هذه الصفحة مخصصة للمدير.", "This screen is restricted to the administrator.")}</Text></View>)
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} eveningClosureEnabled={eveningClosureEnabled} eveningClosureAt={eveningClosureAt} customNotificationSounds={customNotificationSounds} pomodoroDurations={pomodoroDurations} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onToggleEveningClosure={setEveningClosureEnabled} onChangeEveningClosureAt={setEveningClosureAt} onOpenEveningClosure={() => setBrainDumpVisible(true)} onToggleCustomNotificationSounds={(value) => { setCustomNotificationSounds(value); void saveSoundPreferences({ useCustomSounds: value }); }} onPreviewNotificationSound={(section: NotificationSoundSection) => { void previewNotificationSound(section); }} onChangePomodoroDurations={(next) => setPomodoroDurations(normalizePomodoroDurations(next))} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} inAppAds={inAppAdsQuery.data ?? []} inAppAdsBusy={createInAppAdMutation.isPending || setInAppAdActiveMutation.isPending} onCreateInAppAd={(input) => { void handleCreateInAppAd(input); }} onSetInAppAdActive={(id, active) => { void handleSetInAppAdActive(id, active); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} eveningClosureEnabled={eveningClosureEnabled} eveningClosureAt={eveningClosureAt} customNotificationSounds={customNotificationSounds} pomodoroDurations={pomodoroDurations} focusDndEnabled={focusDndEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onToggleEveningClosure={setEveningClosureEnabled} onChangeEveningClosureAt={setEveningClosureAt} onOpenEveningClosure={() => setBrainDumpVisible(true)} onToggleCustomNotificationSounds={(value) => { setCustomNotificationSounds(value); void saveSoundPreferences({ useCustomSounds: value }); }} onPreviewNotificationSound={(section: NotificationSoundSection) => { void previewNotificationSound(section); }} onChangePomodoroDurations={(next) => setPomodoroDurations(normalizePomodoroDurations(next))} onToggleFocusDnd={setFocusDndEnabled} onRequestFocusDndAccess={openFocusDndAccess} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} inAppAds={inAppAdsQuery.data ?? []} inAppAdsBusy={createInAppAdMutation.isPending || setInAppAdActiveMutation.isPending} onCreateInAppAd={(input) => { void handleCreateInAppAd(input); }} onSetInAppAdActive={(id, active) => { void handleSetInAppAdActive(id, active); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   if (screen === "finance") content = <FinanceCashflowV2
@@ -1331,7 +1358,7 @@ function TaskCard({ task, t, onToggle, onBreak, onApplyFallback, onToggleStep, o
   const energyLabel = task.energy === "high" ? t("طاقة عالية", "High energy") : task.energy === "low" ? t("طاقة خفيفة", "Low energy") : t("طاقة متوسطة", "Medium energy");
   const scheduledLabel = task.scheduledAt ? new Date(task.scheduledAt).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }) : null;
   const reminderLabel = task.reminderOffsets?.length ? task.reminderOffsets.map((offset) => TASK_REMINDER_OPTIONS.find((option) => option.id === offset)?.labelAr).filter(Boolean).join(" · ") : null;
-  return <View style={[styles.taskCard, task.done && styles.taskDone]}><View style={styles.taskTop}><Pressable onPress={() => onToggle(task.id)} style={({ pressed }) => [styles.checkBox, task.done && styles.checkBoxDone, pressed && styles.pressed]}><Icon name={task.done ? "check" : ""} size={17} color={palette.canvas} /></Pressable><View style={styles.taskBody}><Text style={[styles.taskTitle, task.done && styles.strike]}>{task.title}</Text><Text style={styles.taskDetail}>{task.detail}</Text>{scheduledLabel ? <Text style={styles.taskDetail}>{t(`الموعد: ${scheduledLabel}`, `Scheduled: ${scheduledLabel}`)}</Text> : null}{reminderLabel ? <Text style={[styles.taskDetail, { color: palette.cyan }]}>{t(`تذكير: ${reminderLabel}`, `Reminders: ${reminderLabel}`)}</Text> : null}<Text style={[styles.taskDetail, { color: palette.coral, fontWeight: "900" }]}>🍅 {Math.min(task.completedPomodoros ?? 0, task.estimatedPomodoros ?? 1)}/{task.estimatedPomodoros ?? 1} {t("جلسات مكتملة", "sessions complete")}</Text></View><Tag label={energyLabel} color={energyColor} /></View>
+  return <View style={[styles.taskCard, task.done && styles.taskDone]}><View style={styles.taskTop}><Pressable onPress={() => onToggle(task.id)} style={({ pressed }) => [styles.checkBox, task.done && styles.checkBoxDone, pressed && styles.pressed]}><Icon name={task.done ? "check" : ""} size={17} color={palette.canvas} /></Pressable><View style={styles.taskBody}><Text style={[styles.taskTitle, task.done && styles.strike]}>{task.title}</Text><Text style={styles.taskDetail}>{task.detail}</Text>{task.project ? <Text style={[styles.taskDetail, { color: palette.purple, fontWeight: "800" }]}>▣ {task.project}</Text> : null}{task.tags?.length ? <Text style={[styles.taskDetail, { color: palette.cyan }]}>{task.tags.map((tag) => `#${tag}`).join(" · ")}</Text> : null}{scheduledLabel ? <Text style={styles.taskDetail}>{t(`الموعد: ${scheduledLabel}`, `Scheduled: ${scheduledLabel}`)}</Text> : null}{reminderLabel ? <Text style={[styles.taskDetail, { color: palette.cyan }]}>{t(`تذكير: ${reminderLabel}`, `Reminders: ${reminderLabel}`)}</Text> : null}<Text style={[styles.taskDetail, { color: palette.coral, fontWeight: "900" }]}>🍅 {Math.min(task.completedPomodoros ?? 0, task.estimatedPomodoros ?? 1)}/{task.estimatedPomodoros ?? 1} {t("جلسات مكتملة", "sessions complete")}</Text></View><Tag label={energyLabel} color={energyColor} /></View>
     {task.ifThenPlan && !task.done ? <View style={behaviorStyles.fallbackCard}><Icon name="shield" size={15} color={palette.amber} /><Text style={behaviorStyles.fallbackCopy}>{t(`إذا ${task.ifThenPlan.ifCondition}، ${task.ifThenPlan.thenAction}`, `If ${task.ifThenPlan.ifCondition}, ${task.ifThenPlan.thenAction}`)}</Text></View> : null}
     {task.steps && !task.done ? <View style={styles.microCard}><View style={styles.microHead}><Icon name="bolt" size={16} color={palette.cyan} /><Text style={styles.microTitle}>{t("خطوات كسر التسويف", "Friction-breaker steps")}</Text></View>{task.steps.map((step) => <Pressable key={step.id} onPress={() => onToggleStep(task.id, step.id)} style={({ pressed }) => [styles.microStep, pressed && styles.pressed]}><Icon name={step.done ? "check-circle" : "radio-button-unchecked"} size={17} color={step.done ? palette.emerald : palette.muted} /><Text style={[styles.microCopy, step.done && styles.strike]}>{step.title}</Text></Pressable>)}</View> : null}
     <View style={styles.taskActions}>{!task.done && !task.steps ? <ActionButton label={t("فكّك التسويف", "Break friction")} icon="auto-awesome" onPress={() => onBreak(task.id)} compact /> : <View />}{task.ifThenPlan && !task.done ? <ActionButton label={t("نفّذ البديل", "Use fallback")} icon="shield" tone="emerald" onPress={() => onApplyFallback(task.id)} compact /> : null}{task.reschedules ? <Tag label={t(`مؤجلة ${task.reschedules}×`, `rescheduled ${task.reschedules}×`)} color={palette.amber} /> : null}<View style={styles.taskIcons}><Pressable onPress={() => onReschedule(task.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="update" size={18} color={palette.amber} /></Pressable><Pressable onPress={() => onDelete(task.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="delete-outline" size={18} color={palette.coral} /></Pressable></View></View>

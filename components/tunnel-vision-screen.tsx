@@ -7,12 +7,14 @@ import { addPomodoroSession, createPomodoroState, finishPomodoroPhase, type Pomo
 import { cancelScheduledOmniNotification, scheduleHighPriorityNotification } from "@/lib/omni-notifications";
 import { startAmbientFocusAudio, stopAmbientFocusAudio } from "@/lib/ambient-audio-service";
 
-type TunnelTask = { id: string; title: string; detail: string; isMicroGoal?: boolean; ifThenPlan?: IfThenPlan; estimatedPomodoros?: number; completedPomodoros?: number };
+type TunnelTask = { id: string; title: string; detail: string; isMicroGoal?: boolean; ifThenPlan?: IfThenPlan; estimatedPomodoros?: number; completedPomodoros?: number; project?: string; tags?: string[] };
 
 type Props = {
   isArabic: boolean;
   task: TunnelTask | null;
   durations: PomodoroDurations;
+  focusDndEnabled: boolean;
+  onFocusDndChange: (active: boolean) => void;
   remaining: number;
   onComplete: (id: string) => void;
   onPomodoroComplete: (id: string, sessionIndex: number) => void;
@@ -23,7 +25,7 @@ type Props = {
 
 const colors = { canvas: "#07111F", cyan: "#38D8FF", emerald: "#4FE1A8", amber: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9", coral: "#FF7A76", purple: "#B59CFF" };
 
-export function TunnelVisionScreen({ isArabic, task, durations, remaining, onComplete, onPomodoroComplete, onExtend, onDefer, onExit }: Props) {
+export function TunnelVisionScreen({ isArabic, task, durations, focusDndEnabled, onFocusDndChange, remaining, onComplete, onPomodoroComplete, onExtend, onDefer, onExit }: Props) {
   const t = (ar: string, en: string) => isArabic ? ar : en;
   const [pomodoro, setPomodoro] = useState<PomodoroState>(() => createPomodoroState(task?.estimatedPomodoros, task?.completedPomodoros, durations));
   const [ambientEnabled, setAmbientEnabled] = useState(true);
@@ -41,6 +43,12 @@ export function TunnelVisionScreen({ isArabic, task, durations, remaining, onCom
     void startAmbientFocusAudio();
     return () => stopAmbientFocusAudio();
   }, [ambientEnabled, pomodoro.phase, task]);
+
+  useEffect(() => {
+    if (!focusDndEnabled) return;
+    onFocusDndChange(Boolean(task && pomodoro.phase === "focus"));
+    return () => onFocusDndChange(false);
+  }, [focusDndEnabled, onFocusDndChange, pomodoro.phase, task]);
 
   useEffect(() => {
     if (!task || pomodoro.phase === "complete") return;
@@ -75,6 +83,7 @@ export function TunnelVisionScreen({ isArabic, task, durations, remaining, onCom
       {task.isMicroGoal ? <View style={styles.microBadge}><MaterialIcons name="spa" size={14} color={colors.emerald} /><Text style={styles.microText}>{t("هدف مرن 50%", "Flexible 50% goal")}</Text></View> : null}
       <View style={styles.pomodoroBadge}><Text style={styles.pomodoroText}>🍅 {pomodoro.completed}/{pomodoro.estimated} {t("مكتمل", "complete")}</Text></View>
       <Text style={styles.title}>{task.title}</Text><Text style={styles.detail}>{task.detail}</Text>
+      {task.project || task.tags?.length ? <View style={styles.focusMeta}><Text style={styles.focusMetaText}>{task.project ? `▣ ${task.project}` : ""}{task.project && task.tags?.length ? "  ·  " : ""}{task.tags?.map((tag) => `#${tag}`).join(" · ")}</Text></View> : null}
       {task.ifThenPlan ? <View style={styles.planCard}><MaterialIcons name="shield" size={18} color={colors.amber} /><View style={{ flex: 1 }}><Text style={styles.planEyebrow}>{t("خطة طوارئك", "Your fallback plan")}</Text><Text style={styles.planText}>{t(`إذا ${task.ifThenPlan.ifCondition}، ${task.ifThenPlan.thenAction}`, `If ${task.ifThenPlan.ifCondition}, ${task.ifThenPlan.thenAction}`)}</Text></View></View> : null}
     </View>
     <View style={styles.actions}>
@@ -86,7 +95,7 @@ export function TunnelVisionScreen({ isArabic, task, durations, remaining, onCom
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas, padding: 20, justifyContent: "space-between" }, top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, back: { width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.05)" }, modePill: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 11, borderWidth: 1, borderColor: "rgba(56,216,255,0.35)", backgroundColor: "rgba(56,216,255,0.08)" }, modeText: { color: colors.cyan, fontSize: 10, fontWeight: "900" }, remaining: { color: colors.muted, fontSize: 10, fontWeight: "800" },
   center: { alignItems: "center", gap: 12 }, sessionPill: { alignItems: "center", borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "rgba(255,255,255,0.035)" }, sessionLabel: { fontSize: 10, fontWeight: "900" }, sessionIndex: { color: colors.ink, fontSize: 12, fontWeight: "900", marginTop: 2 }, ambientCaption: { color: colors.muted, fontSize: 8, marginTop: 3 }, ambientToggle: { marginTop: 6, minHeight: 28, paddingHorizontal: 8, borderRadius: 9, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(56,216,255,0.10)", borderWidth: 1, borderColor: "rgba(56,216,255,0.25)" }, ambientToggleText: { color: colors.cyan, fontSize: 8, fontWeight: "900" }, timerOuter: { width: 212, height: 212, borderRadius: 106, padding: 7, borderWidth: 3, backgroundColor: "rgba(56,216,255,0.08)", shadowColor: colors.cyan, shadowOpacity: 0.22, shadowRadius: 20, elevation: 6 }, timerInner: { flex: 1, borderRadius: 96, alignItems: "center", justifyContent: "center", backgroundColor: "#0A192B" }, timer: { color: colors.ink, fontSize: 42, lineHeight: 50, fontWeight: "900" }, timerCaption: { color: colors.muted, fontSize: 10, marginTop: 3, textAlign: "center", paddingHorizontal: 20 },
-  microBadge: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 9, backgroundColor: "rgba(79,225,168,0.10)" }, microText: { color: colors.emerald, fontSize: 10, fontWeight: "900" }, pomodoroBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9, backgroundColor: "rgba(255,122,118,0.12)" }, pomodoroText: { color: colors.coral, fontWeight: "900", fontSize: 11 }, title: { color: colors.ink, fontSize: 23, lineHeight: 31, fontWeight: "900", textAlign: "center" }, detail: { color: colors.muted, fontSize: 12, lineHeight: 19, textAlign: "center", paddingHorizontal: 10 },
+  microBadge: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 9, backgroundColor: "rgba(79,225,168,0.10)" }, microText: { color: colors.emerald, fontSize: 10, fontWeight: "900" }, pomodoroBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9, backgroundColor: "rgba(255,122,118,0.12)" }, pomodoroText: { color: colors.coral, fontWeight: "900", fontSize: 11 }, title: { color: colors.ink, fontSize: 23, lineHeight: 31, fontWeight: "900", textAlign: "center" }, detail: { color: colors.muted, fontSize: 12, lineHeight: 19, textAlign: "center", paddingHorizontal: 10 }, focusMeta: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 9, backgroundColor: "rgba(181,156,255,0.10)" }, focusMetaText: { color: colors.purple, fontSize: 9, fontWeight: "800", textAlign: "center" },
   planCard: { width: "100%", flexDirection: "row", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 14, backgroundColor: "rgba(255,195,107,0.08)", borderWidth: 1, borderColor: "rgba(255,195,107,0.28)" }, planEyebrow: { color: colors.amber, fontSize: 10, fontWeight: "900" }, planText: { color: colors.ink, fontSize: 11, lineHeight: 17, marginTop: 3, textAlign: "right" },
   actions: { gap: 9 }, cycleNote: { flexDirection: "row", alignItems: "center", gap: 7, padding: 10, borderRadius: 12, backgroundColor: "rgba(181,156,255,0.08)" }, cycleNoteText: { flex: 1, color: colors.muted, fontSize: 10, textAlign: "right" }, completePrompt: { color: colors.ink, fontSize: 12, textAlign: "center", fontWeight: "800" }, complete: { minHeight: 52, borderRadius: 16, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 7, backgroundColor: colors.emerald }, completeText: { color: colors.canvas, fontSize: 14, fontWeight: "900" }, extend: { minHeight: 45, borderRadius: 14, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6, borderWidth: 1, borderColor: "rgba(56,216,255,0.42)", backgroundColor: "rgba(56,216,255,0.07)" }, extendText: { color: colors.cyan, fontSize: 12, fontWeight: "900" }, defer: { minHeight: 45, borderRadius: 15, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6, borderWidth: 1, borderColor: "rgba(255,195,107,0.42)", backgroundColor: "rgba(255,195,107,0.07)" }, deferText: { color: colors.amber, fontSize: 12, fontWeight: "900" }, pressed: { opacity: 0.74, transform: [{ scale: 0.98 }] },
   empty: { flex: 1, backgroundColor: colors.canvas, padding: 26, alignItems: "center", justifyContent: "center", gap: 10 }, emptyIcon: { width: 70, height: 70, borderRadius: 25, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(79,225,168,0.12)" }, emptyTitle: { color: colors.ink, fontSize: 19, fontWeight: "900", textAlign: "center" }, emptyCopy: { color: colors.muted, fontSize: 12, lineHeight: 19, textAlign: "center" }, exitButton: { marginTop: 8, paddingHorizontal: 16, minHeight: 42, alignItems: "center", justifyContent: "center", borderRadius: 13, borderWidth: 1, borderColor: "rgba(56,216,255,0.38)" }, exitText: { color: colors.cyan, fontSize: 11, fontWeight: "900" },

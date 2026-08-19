@@ -18,6 +18,7 @@ type Task = {
 };
 
 type Habit = { id: string; title: string; category: string; streak: number; emergency: boolean };
+type FocusTimeSummary = { totalMinutes: number; projects: Array<{ name: string; minutes: number; sessions: number }>; tags: Array<{ name: string; minutes: number; sessions: number }> };
 
 type Props = {
   isArabic: boolean;
@@ -46,11 +47,12 @@ type Props = {
   onDailyEnergyChange: (value: DailyEnergyLevel) => void;
   onDailyMoodChange: (value: DailyMood) => void;
   gamification: GamificationState;
+  focusTimeSummary?: FocusTimeSummary;
 };
 
 const colors = { obsidian: "#070C1B", glass: "#0F172A", cyan: "#38D8FF", emerald: "#4FE1A8", amber: "#FFC36B", purple: "#B59CFF", ink: "#F2F7FC", muted: "#91A4B9" };
 
-export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completedHabitIds, onSync, onQuickAddTask, onToggleTask, onBreakFriction, onCompleteHabit, onOpenTasks, onOpenHabits, onOpenFinance, onOpenIdeas, onOpenRelationships, onOpenAdvisor, onOpenCommunity, onOpenNotifications, onOpenSettings, isAdmin, onOpenAppControl, dailyEnergy, dailyMood, onDailyEnergyChange, onDailyMoodChange, gamification }: Props) {
+export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completedHabitIds, onSync, onQuickAddTask, onToggleTask, onBreakFriction, onCompleteHabit, onOpenTasks, onOpenHabits, onOpenFinance, onOpenIdeas, onOpenRelationships, onOpenAdvisor, onOpenCommunity, onOpenNotifications, onOpenSettings, isAdmin, onOpenAppControl, dailyEnergy, dailyMood, onDailyEnergyChange, onDailyMoodChange, gamification, focusTimeSummary }: Props) {
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const pending = tasks.filter((task) => !task.done).length;
   const encouragement = getDailyEncouragement();
@@ -98,6 +100,8 @@ export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completed
         <Text style={styles.xpProgressText}>{t(`${gamification.xp % XP_PER_LEVEL} / ${XP_PER_LEVEL} نقطة للمستوى التالي`, `${gamification.xp % XP_PER_LEVEL} / ${XP_PER_LEVEL} XP to the next level`)}</Text>
         {gamification.badges.length ? <View style={styles.badgeRow}>{gamification.badges.map((badge) => <View key={badge} style={styles.badgeChip}><MaterialIcons name="workspace-premium" size={13} color={colors.amber} /><Text style={styles.badgeText}>{badge}</Text></View>)}</View> : null}
       </View>
+
+      {focusTimeSummary?.totalMinutes ? <View style={styles.focusTimeCard}><View style={styles.gamificationHead}><View style={[styles.gamificationIcon, { backgroundColor: "rgba(181,156,255,0.14)" }]}><MaterialIcons name="timer" size={20} color={colors.purple} /></View><View style={{ flex: 1 }}><Text style={styles.gamificationTitle}>{t("وقت التركيز حسب المشاريع", "Focus time by project")}</Text><Text style={styles.gamificationHint}>{t(`${focusTimeSummary.totalMinutes} دقيقة تركيز مسجلة`, `${focusTimeSummary.totalMinutes} focus minutes recorded`)}</Text></View></View>{focusTimeSummary.projects.slice(0, 3).map((project) => <View key={project.name} style={styles.focusTimeRow}><Text style={styles.focusTimeName}>▣ {project.name}</Text><Text style={styles.focusTimeValue}>{t(`${project.minutes} د · ${project.sessions} جلسات`, `${project.minutes}m · ${project.sessions} sessions`)}</Text></View>)}{focusTimeSummary.tags.length ? <View style={styles.focusTagRow}>{focusTimeSummary.tags.slice(0, 5).map((tag) => <Text key={tag.name} style={styles.focusTag}>#{tag.name} · {tag.minutes}{t("د", "m")}</Text>)}</View> : null}</View> : null}
 
       <View style={styles.checkInCard}>
         <View style={styles.checkInHead}><MaterialIcons name="self-improvement" size={18} color={colors.purple} /><View style={{ flex: 1 }}><Text style={styles.checkInTitle}>{t("كيف تشعر اليوم؟", "How are you today?")}</Text><Text style={styles.checkInHint}>{t("سيُعاد ترتيب اقتراحات المهام بناءً على اختيارك.", "Task suggestions will be reordered from your choices.")}</Text></View></View>
@@ -166,6 +170,7 @@ const styles = StyleSheet.create({
   dailyQuoteText: { color: colors.ink, fontSize: 17, lineHeight: 26, fontWeight: "900", textAlign: "right" },
   dailyQuoteFooter: { color: "#D8E6F2", fontSize: 10, fontWeight: "700", textAlign: "right" },
   gamificationCard: { borderRadius: 18, padding: 13, gap: 8, backgroundColor: "rgba(255,195,107,0.08)", borderWidth: 1, borderColor: "rgba(255,195,107,0.34)" },
+  focusTimeCard: { gap: 8, padding: 13, borderRadius: 18, backgroundColor: "rgba(181,156,255,0.08)", borderWidth: 1, borderColor: "rgba(181,156,255,0.26)" }, focusTimeRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }, focusTimeName: { flex: 1, color: colors.ink, fontSize: 10, fontWeight: "800", textAlign: "right" }, focusTimeValue: { color: colors.purple, fontSize: 9, fontWeight: "900" }, focusTagRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }, focusTag: { color: colors.cyan, fontSize: 8, fontWeight: "800", paddingHorizontal: 7, paddingVertical: 4, borderRadius: 8, backgroundColor: "rgba(56,216,255,0.10)" },
   gamificationHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   gamificationIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,195,107,0.14)" },
   gamificationTitle: { color: colors.ink, fontSize: 12, fontWeight: "900", textAlign: "right" },

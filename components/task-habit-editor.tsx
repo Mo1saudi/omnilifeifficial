@@ -17,6 +17,8 @@ export type TaskDraftInput = {
   location?: TaskLocation;
   ifThenPlan?: IfThenPlan;
   estimatedPomodoros: number;
+  project?: string;
+  tags: string[];
 };
 
 export type HabitDraftInput = {
@@ -51,6 +53,8 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
   const [ifThenCondition, setIfThenCondition] = useState("");
   const [ifThenAction, setIfThenAction] = useState("");
   const [estimatedPomodoros, setEstimatedPomodoros] = useState(1);
+  const [project, setProject] = useState("");
+  const [tagsText, setTagsText] = useState("");
   const t = (ar: string, en: string) => isArabic ? ar : en;
 
   useEffect(() => {
@@ -66,6 +70,8 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
     setIfThenCondition("");
     setIfThenAction("");
     setEstimatedPomodoros(1);
+    setProject("");
+    setTagsText("");
   }, [mode]);
 
   const toggleOffset = (offset: TaskReminderOffset) => {
@@ -104,7 +110,9 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
         setMessage(t("اختر موعدًا مستقبليًا للمهمة.", "Choose a future due time."));
         return;
       }
-      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium), location: taskLocation, ifThenPlan, estimatedPomodoros });
+      const tags = [...new Set(tagsText.split(/[,،]/).map((tag) => tag.trim()).filter(Boolean))].slice(0, 10);
+      if (tags.some((tag) => tag.length > 40)) { setMessage(t("اجعل كل وسم 40 حرفًا أو أقل.", "Keep every tag to 40 characters or fewer.")); return; }
+      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium), location: taskLocation, ifThenPlan, estimatedPomodoros, project: project.trim() || undefined, tags });
       onClose();
       return;
     }
@@ -126,6 +134,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <TextInput value={title} onChangeText={setTitle} maxLength={120} placeholder={t("عنوان واضح", "Clear title")} placeholderTextColor={colors.muted} style={styles.input} textAlign={isArabic ? "right" : "left"} />
           <TextInput value={detail} onChangeText={setDetail} maxLength={500} multiline placeholder={t("تفاصيل اختيارية تساعدك على التنفيذ", "Optional details that make it actionable")} placeholderTextColor={colors.muted} style={[styles.input, styles.details]} textAlign={isArabic ? "right" : "left"} textAlignVertical="top" />
+          {isTask ? <View style={styles.trackingCard}><View style={styles.ifThenHead}><MaterialIcons name="folder-special" size={17} color={colors.cyan} /><View style={{ flex: 1 }}><Text style={styles.ifThenTitle}>{t("تتبع وقت التركيز", "Focus time tracking")}</Text><Text style={styles.ifThenSubtitle}>{t("اختياري: نظّم المهمة داخل مشروع أو وسوم.", "Optional: organize this task by project or tags.")}</Text></View></View><TextInput value={project} onChangeText={setProject} maxLength={120} placeholder={t("المشروع: مثال، إطلاق الموقع", "Project: e.g., Website launch")} placeholderTextColor={colors.muted} style={styles.ifThenInput} textAlign={isArabic ? "right" : "left"} /><TextInput value={tagsText} onChangeText={setTagsText} maxLength={420} placeholder={t("الوسوم مفصولة بفاصلة: عمل، عميق", "Comma-separated tags: work, deep") } placeholderTextColor={colors.muted} style={styles.ifThenInput} textAlign={isArabic ? "right" : "left"} /></View> : null}
           <View style={styles.ifThenCard}><View style={styles.ifThenHead}><MaterialIcons name="shield" size={17} color={colors.warning} /><View style={{ flex: 1 }}><Text style={styles.ifThenTitle}>{t("خطة الطوارئ البديلة", "If-Then fallback plan")}</Text><Text style={styles.ifThenSubtitle}>{t("اختيارية: اجعل العودة أسهل إذا ظهر عائق.", "Optional: make recovery easier when an obstacle appears.")}</Text></View></View><TextInput value={ifThenCondition} onChangeText={setIfThenCondition} maxLength={180} placeholder={t("إذا / العائق المحتمل: لو شعرت بالإرهاق…", "If / likely obstacle: If I feel tired…")} placeholderTextColor={colors.muted} style={styles.ifThenInput} textAlign={isArabic ? "right" : "left"} /><TextInput value={ifThenAction} onChangeText={setIfThenAction} maxLength={220} placeholder={t("فإن / الإجراء البديل: سأكتفي بـ 5 دقائق…", "Then / alternative: I will do just 5 minutes…")} placeholderTextColor={colors.muted} style={styles.ifThenInput} textAlign={isArabic ? "right" : "left"} /></View>
           {isTask ? <>
             <SectionLabel text={t("موعد المهمة", "Task due time")} />
@@ -168,6 +177,7 @@ const styles = StyleSheet.create({
   hint: { flexDirection: "row", alignItems: "center", gap: 6, padding: 9, backgroundColor: "rgba(255,195,107,0.08)", borderRadius: 10, borderWidth: 1, borderColor: "rgba(255,195,107,0.22)" }, hintText: { color: colors.warning, flex: 1, fontSize: 9, lineHeight: 14 },
   pomodoroCard: { gap: 9, padding: 10, borderRadius: 13, backgroundColor: "rgba(255,122,118,0.08)", borderWidth: 1, borderColor: "rgba(255,122,118,0.24)" }, pomodoroHead: { flexDirection: "row", alignItems: "center", gap: 7 }, pomodoroTitle: { color: colors.ink, fontSize: 10, fontWeight: "900", textAlign: "right" }, pomodoroSubtitle: { color: colors.muted, fontSize: 9, marginTop: 2, textAlign: "right" }, pomodoroControls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 14 }, pomodoroButton: { width: 34, height: 34, borderRadius: 11, backgroundColor: "rgba(255,122,118,0.18)", alignItems: "center", justifyContent: "center" }, pomodoroCount: { color: colors.coral, fontWeight: "900", minWidth: 65, textAlign: "center", fontSize: 14 },
   ifThenCard: { gap: 8, padding: 10, borderRadius: 13, backgroundColor: "rgba(255,195,107,0.07)", borderWidth: 1, borderColor: "rgba(255,195,107,0.24)" }, ifThenHead: { flexDirection: "row", alignItems: "center", gap: 7 }, ifThenTitle: { color: colors.warning, fontSize: 10, fontWeight: "900", textAlign: "right" }, ifThenSubtitle: { color: colors.muted, fontSize: 9, marginTop: 2, textAlign: "right" }, ifThenInput: { minHeight: 40, color: colors.ink, borderWidth: 1, borderColor: "rgba(255,195,107,0.22)", borderRadius: 10, paddingHorizontal: 10, backgroundColor: colors.canvas, fontSize: 10 },
+  trackingCard: { gap: 8, padding: 10, borderRadius: 13, backgroundColor: "rgba(56,216,255,0.07)", borderWidth: 1, borderColor: "rgba(56,216,255,0.24)" },
   timeRow: { flexDirection: "row", alignItems: "center", gap: 7 }, remove: { width: 38, height: 38, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,122,118,0.09)" },
   addTime: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 11, borderWidth: 1, borderColor: "rgba(56,216,255,0.32)", backgroundColor: "rgba(56,216,255,0.07)" }, addTimeText: { fontWeight: "900", fontSize: 10 },
   message: { color: colors.warning, backgroundColor: "rgba(255,195,107,0.08)", borderRadius: 9, padding: 9, fontSize: 10, lineHeight: 14, textAlign: "right" },

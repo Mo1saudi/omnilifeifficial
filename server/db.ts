@@ -408,7 +408,7 @@ export async function getGamification(email: string) {
   return { xpPoints: state?.xpPoints ?? 0, level: state?.level ?? 1, completedTasks: state?.completedTasks ?? 0, habitDays: state?.habitDays ?? 0, financeDays: state?.financeDays ?? 0, badges: badges.map((item) => item.badge) };
 }
 
-type BehavioralTaskInput = { id: string; title: string; detail: string; energy: "high" | "medium" | "low"; priority: "high" | "medium"; done: boolean; reschedules: number; scheduledAt?: string; ifThenPlan?: { ifCondition: string; thenAction: string }; energyImpact?: "recharge" | "balanced" | "drain"; isMicroGoal?: boolean; estimatedPomodoros?: number; completedPomodoros?: number };
+type BehavioralTaskInput = { id: string; title: string; detail: string; energy: "high" | "medium" | "low"; priority: "high" | "medium"; done: boolean; reschedules: number; scheduledAt?: string; ifThenPlan?: { ifCondition: string; thenAction: string }; energyImpact?: "recharge" | "balanced" | "drain"; isMicroGoal?: boolean; estimatedPomodoros?: number; completedPomodoros?: number; project?: string; tags?: string[] };
 type BehavioralHabitInput = { id: string; title: string; detail: string; frequency: "daily" | "weekly" | "monthly" | "yearly"; reminderTimes: string[]; streak: number; ifThenPlan?: { ifCondition: string; thenAction: string }; isMicroGoal?: boolean };
 
 export async function upsertBehavioralState(input: { email: string; tasks: BehavioralTaskInput[]; habits: BehavioralHabitInput[] }) {
@@ -416,7 +416,7 @@ export async function upsertBehavioralState(input: { email: string; tasks: Behav
   if (!database) throw new Error("Database not available for behavioral state");
   const email = input.email.toLowerCase();
   for (const task of input.tasks) {
-    const values = { id: task.id, email, title: task.title, detail: task.detail || null, energy: task.energy, priority: task.priority, done: task.done, reschedules: task.reschedules, scheduledAt: task.scheduledAt ? new Date(task.scheduledAt) : null, ifThenPlan: task.ifThenPlan ? JSON.stringify(task.ifThenPlan) : null, energyImpact: task.energyImpact ?? null, isMicroGoal: Boolean(task.isMicroGoal), estimatedPomodoros: Math.max(1, task.estimatedPomodoros ?? 1), completedPomodoros: Math.max(0, task.completedPomodoros ?? 0) };
+    const values = { id: task.id, email, title: task.title, detail: task.detail || null, energy: task.energy, priority: task.priority, done: task.done, reschedules: task.reschedules, scheduledAt: task.scheduledAt ? new Date(task.scheduledAt) : null, ifThenPlan: task.ifThenPlan ? JSON.stringify(task.ifThenPlan) : null, energyImpact: task.energyImpact ?? null, isMicroGoal: Boolean(task.isMicroGoal), estimatedPomodoros: Math.max(1, task.estimatedPomodoros ?? 1), completedPomodoros: Math.max(0, task.completedPomodoros ?? 0), project: task.project?.trim() || null, tags: task.tags?.length ? JSON.stringify(task.tags) : null };
     await database.insert(tasks).values(values).onDuplicateKeyUpdate({ set: { ...values, updatedAt: new Date() } });
   }
   for (const habit of input.habits) {
@@ -436,8 +436,36 @@ export async function getBehavioralState(email: string) {
   return { tasks: storedTasks, habits: storedHabits };
 }
 
-export async function recordFocusSession(input: { email: string; taskId: string; sessionIndex: number; durationMinutes?: number }) {
+export async function recordFocusSession(input: { email: string; taskId: string; sessionIndex: number; durationMinutes?: number; project?: string; tags?: string[] }) {
   const database = await getDb();
   if (!database) throw new Error("Database not available for focus sessions");
-  await database.insert(focusSessions).values({ email: input.email.toLowerCase(), taskId: input.taskId, sessionIndex: input.sessionIndex, durationMinutes: input.durationMinutes ?? 25 });
+  await database.insert(focusSessions).values({ email: input.email.toLowerCase(), taskId: input.taskId, sessionIndex: input.sessionIndex, durationMinutes: input.durationMinutes ?? 25, project: input.project?.trim() || null, tags: input.tags?.length ? JSON.stringify(input.tags) : null });
+}
+
+export async function getFocusTimeSummary(email: string) {
+  const database = await getDb();
+  if (!database) return { totalMinutes: 0, projects: [] as Array<{ name: string; minutes: number; sessions: number }>, tags: [] as Array<{ name: string; minutes: number; sessions: number }> };
+  const rows = await database.select({ project: focusSessions.project, tags: focusSessions.tags, durationMinutes: focusSessions.durationMinutes }).from(focusSessions).where(eq(focusSessions.email, email.toLowerCase())).orderBy(desc(focusSessions.completedAt)).limit(500);
+  const projects = new Map<string, { minutes: number; sessions: number }>();
+  const tags = new Map<string, { minutes: number; sessions: number }>();
+  let totalMinutes = 0;
+  rows.forEach((row) => {
+    const minutes = Math.max(0, row.durationMinutes);
+    totalMinutes += minutes;
+    const project = row.project?.trim();
+    if (project) {
+      const current = projects.get(project) ?? { minutes: 0, sessions: 0 };
+      projects.set(project, { minutes: current.minutes + minutes, sessions: current.sessions + 1 });
+    }
+    try {
+      const parsed = row.tags ? JSON.parse(row.tags) : [];
+      if (Array.isArray(parsed)) parsed.filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0).forEach((tag) => {
+        const name = tag.trim();
+        const current = tags.get(name) ?? { minutes: 0, sessions: 0 };
+        tags.set(name, { minutes: current.minutes + minutes, sessions: current.sessions + 1 });
+      });
+    } catch { /* Ignore malformed historical tag payloads. */ }
+  });
+  const toEntries = (source: Map<string, { minutes: number; sessions: number }>) => [...source.entries()].map(([name, value]) => ({ name, ...value })).sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name));
+  return { totalMinutes, projects: toEntries(projects), tags: toEntries(tags) };
 }

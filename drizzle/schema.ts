@@ -40,6 +40,8 @@ export const tasks = mysqlTable("tasks", {
   isMicroGoal: boolean("isMicroGoal").default(false).notNull(),
   estimatedPomodoros: int("estimatedPomodoros").default(1).notNull(),
   completedPomodoros: int("completedPomodoros").default(0).notNull(),
+  project: varchar("project", { length: 120 }),
+  tags: text("tags"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => [index("tasks_email_schedule_idx").on(table.email, table.scheduledAt)]);
@@ -64,6 +66,8 @@ export const focusSessions = mysqlTable("focus_sessions", {
   email: varchar("email", { length: 320 }).notNull(),
   sessionIndex: int("sessionIndex").notNull(),
   durationMinutes: int("durationMinutes").notNull().default(25),
+  project: varchar("project", { length: 120 }),
+  tags: text("tags"),
   completedAt: timestamp("completedAt").defaultNow().notNull(),
 }, (table) => [index("focus_sessions_task_idx").on(table.taskId, table.completedAt), index("focus_sessions_email_idx").on(table.email, table.completedAt)]);
 
