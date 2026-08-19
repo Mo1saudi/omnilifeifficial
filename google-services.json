@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "170945018490",
+    "firebase_url": "https://customer-name-5b1e7-default-rtdb.firebaseio.com",
+    "project_id": "customer-name-5b1e7",
+    "storage_bucket": "customer-name-5b1e7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:170945018490:android:727b3a282ce4dac60a59c3",
+        "android_client_info": {
+          "package_name": "com.app.omnilifecenter"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "170945018490-mef4k1pv5qdactsqkr6bft5k22upuj56.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAtH6PZdjIR89RmYj9WzgYVi7vezvvCzpM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "170945018490-mef4k1pv5qdactsqkr6bft5k22upuj56.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

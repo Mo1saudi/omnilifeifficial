@@ -19,6 +19,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenContainer } from "@/components/screen-container";
 import { FixedBackControl } from "@/components/fixed-back-control";
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
+import { InAppAdSlot } from "@/components/in-app-ad-slot";
+import { TaskHabitEditor, type HabitDraftInput, type PlannerMode, type TaskDraftInput } from "@/components/task-habit-editor";
 import { FocusedDashboard } from "@/components/home/focused-dashboard";
 import { CommunityView } from "@/components/community-view";
 import { AdminDashboardView } from "@/components/admin-dashboard-view";
@@ -34,7 +36,9 @@ import { clearManualProfile, loadManualProfile, loadWelcomeSeen, markWelcomeSeen
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
 import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
 import { registerOmniRemotePushDevice } from "@/lib/omni-remote-push";
-import { canAccessPremiumFeature } from "@/lib/subscription-guard";
+import { importSingleDeviceContact } from "@/lib/contact-import";
+import { canAccessPremiumFeature, hasPremiumAccess } from "@/lib/subscription-guard";
+import { habitDailyTarget, scheduleHabitReminderTimes, scheduleTaskReminderOffsets, TASK_REMINDER_OPTIONS, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
 import { startOAuthLogin } from "@/constants/oauth";
 import { trpc } from "@/lib/trpc";
@@ -52,10 +56,12 @@ type Task = {
   done: boolean;
   reschedules: number;
   scheduledAt?: string;
+  reminderOffsets?: TaskReminderOffset[];
+  reminderNotificationIds?: string[];
   steps?: { id: string; title: string; done: boolean }[];
 };
 
-type Habit = { id: string; title: string; category: string; streak: number; emergency: boolean };
+type Habit = { id: string; title: string; category: string; detail: string; frequency: HabitFrequency; reminderTimes: string[]; reminderNotificationIds?: string[]; streak: number; emergency: boolean };
 type Idea = { id: string; title: string; detail: string; old: boolean; archived: boolean };
 type Subscription = { id: string; title: string; amount: number; category: string; wasteful: boolean };
 type Contact = { id: string; name: string; phone: string; relation: string; note: string };
@@ -77,15 +83,15 @@ const palette = {
 };
 
 const initialTasks: Task[] = [
-  { id: "t1", title: "مراجعة خطة الربع القادم", detail: "ساعة تركيز بلا اجتماعات", energy: "high", priority: "high", done: false, reschedules: 0 },
-  { id: "t2", title: "ترتيب مكتب العمل", detail: "تهيئة بيئة هادئة لجلسة Zen", energy: "low", priority: "medium", done: false, reschedules: 1 },
-  { id: "t3", title: "إرسال متابعة إلى فريق التصميم", detail: "تلخيص ثلاث نقاط فقط", energy: "medium", priority: "high", done: true, reschedules: 0 },
+  { id: "t1", title: "مراجعة خطة الربع القادم", detail: "ساعة تركيز بلا اجتماعات", energy: "high", priority: "high", done: false, reschedules: 0, reminderOffsets: ["at_time"] },
+  { id: "t2", title: "ترتيب مكتب العمل", detail: "تهيئة بيئة هادئة لجلسة Zen", energy: "low", priority: "medium", done: false, reschedules: 1, reminderOffsets: ["at_time", "15m"] },
+  { id: "t3", title: "إرسال متابعة إلى فريق التصميم", detail: "تلخيص ثلاث نقاط فقط", energy: "medium", priority: "high", done: true, reschedules: 0, reminderOffsets: ["at_time"] },
 ];
 
 const initialHabits: Habit[] = [
-  { id: "h1", title: "مشي الصباح", category: "صحة وحركة", streak: 14, emergency: false },
-  { id: "h2", title: "قراءة 20 دقيقة", category: "تطور شخصي", streak: 9, emergency: false },
-  { id: "h3", title: "إيقاف الشاشات قبل النوم", category: "تعافٍ ونوم", streak: 6, emergency: true },
+  { id: "h1", title: "مشي الصباح", category: "صحة وحركة", detail: "20 دقيقة قبل بدء اليوم", frequency: "daily", reminderTimes: [], streak: 14, emergency: false },
+  { id: "h2", title: "قراءة 20 دقيقة", category: "تطور شخصي", detail: "صفحات قليلة بثبات", frequency: "daily", reminderTimes: [], streak: 9, emergency: false },
+  { id: "h3", title: "إيقاف الشاشات قبل النوم", category: "تعافٍ ونوم", detail: "قبل موعد النوم بساعة", frequency: "daily", reminderTimes: [], streak: 6, emergency: true },
 ];
 
 const initialIdeas: Idea[] = [
@@ -179,10 +185,11 @@ export function OmniLifeCenter() {
   const water = 2100;
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [habits, setHabits] = useState<Habit[]>(initialHabits);
-  const [completedHabitIds, setCompletedHabitIds] = useState<string[]>([]);
+  const [habitCompletionCounts, setHabitCompletionCounts] = useState<Record<string, number>>({});
   const [ideas, setIdeas] = useState<Idea[]>(initialIdeas);
   const [subs, setSubs] = useState<Subscription[]>(initialSubs);
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
+  const [isImportingContact, setIsImportingContact] = useState(false);
   const [notifications, setNotifications] = useState(seedNotifications);
   const [taskFilter, setTaskFilter] = useState("all");
   const [habitSection, setHabitSection] = useState<"streaks" | "wheel" | "zen">("streaks");
@@ -191,6 +198,7 @@ export function OmniLifeCenter() {
   const [zenRunning, setZenRunning] = useState(false);
   const [zenSeconds, setZenSeconds] = useState(25 * 60);
   const [composer, setComposer] = useState<ComposerType>(null);
+  const [plannerMode, setPlannerMode] = useState<PlannerMode>(null);
   const [draft, setDraft] = useState("");
   const [taskToSchedule, setTaskToSchedule] = useState<string | null>(null);
   const [taskScheduledAt, setTaskScheduledAt] = useState(() => new Date(Date.now() + 60 * 60 * 1000));
@@ -212,7 +220,12 @@ export function OmniLifeCenter() {
   const registerRemoteDeviceMutation = trpc.notifications.registerDevice.useMutation();
   const campaignQuery = trpc.admin.campaigns.list.useQuery(undefined, { enabled: isAdmin });
   const createCampaignMutation = trpc.admin.campaigns.create.useMutation({ onSuccess: () => { void campaignQuery.refetch(); void auditQuery.refetch(); } });
+  const inAppAdsQuery = trpc.admin.advertisements.list.useQuery(undefined, { enabled: isAdmin });
+  const createInAppAdMutation = trpc.admin.advertisements.create.useMutation({ onSuccess: () => { void inAppAdsQuery.refetch(); void auditQuery.refetch(); } });
+  const setInAppAdActiveMutation = trpc.admin.advertisements.setActive.useMutation({ onSuccess: () => { void inAppAdsQuery.refetch(); void auditQuery.refetch(); } });
   const entitlementQuery = trpc.subscriptions.entitlement.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
+  const hasPlanningPremium = isAdmin || hasPremiumAccess(entitlementQuery.data);
+  const completedHabitIds = useMemo(() => habits.filter((habit) => (habitCompletionCounts[habit.id] ?? 0) >= habitDailyTarget(habit.reminderTimes, hasPlanningPremium)).map((habit) => habit.id), [habitCompletionCounts, habits, hasPlanningPremium]);
 
   const openPremiumScreen = (target: Screen) => {
     if (isAdmin || canAccessPremiumFeature(entitlementQuery.data, () => setPaywallVisible(true))) setScreen(target);
@@ -242,8 +255,17 @@ export function OmniLifeCenter() {
     if (!habit || !(await recordAdminAction(action === "delete" ? "delete_habit" : completedHabitIds.includes(id) ? "reset_habit" : "complete_habit", "habit", id, habit.title))) return;
     if (action === "delete") {
       setHabits((current) => current.filter((item) => item.id !== id));
-      setCompletedHabitIds((current) => current.filter((habitId) => habitId !== id));
-    } else setCompletedHabitIds((current) => current.includes(id) ? current.filter((habitId) => habitId !== id) : [...current, id]);
+      setHabitCompletionCounts((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    } else {
+      setHabitCompletionCounts((current) => ({
+        ...current,
+        [id]: completedHabitIds.includes(id) ? 0 : habitDailyTarget(habit.reminderTimes, hasPlanningPremium),
+      }));
+    }
     setToast(t("تم تنفيذ الإجراء الإداري على العادة.", "Administrative habit action completed."));
   };
 
@@ -252,8 +274,8 @@ export function OmniLifeCenter() {
     if (!(await recordAdminAction(labels[action], action.includes("task") ? "task" : "habit", undefined, action))) return;
     if (action === "complete_all_tasks") setTasks((current) => current.map((task) => ({ ...task, done: true })));
     if (action === "reopen_all_tasks") setTasks((current) => current.map((task) => ({ ...task, done: false })));
-    if (action === "complete_all_habits") setCompletedHabitIds(habits.map((habit) => habit.id));
-    if (action === "reset_all_habits") setCompletedHabitIds([]);
+    if (action === "complete_all_habits") setHabitCompletionCounts(Object.fromEntries(habits.map((habit) => [habit.id, habitDailyTarget(habit.reminderTimes, hasPlanningPremium)])));
+    if (action === "reset_all_habits") setHabitCompletionCounts({});
     setToast(t("تم تنفيذ الإجراء الجماعي وتسجيله.", "Bulk action completed and recorded."));
   };
 
@@ -266,6 +288,26 @@ export function OmniLifeCenter() {
     } catch (error) {
       setToast(t("تعذر إنشاء الحملة. تحقق من إعدادات الإشعارات والموعد.", "The campaign could not be created. Verify push setup and the schedule."));
       console.warn("[Campaign] Create failed", error);
+    }
+  };
+
+  const handleCreateInAppAd = async (input: { title: string; body: string; ctaLabel: string; placement: "home" | "tasks" | "habits" | "finance"; destinationUrl?: string }) => {
+    if (!isAdmin) return;
+    try {
+      await createInAppAdMutation.mutateAsync(input);
+      setToast(t("تم نشر الإعلان داخل التطبيق لحسابات Free.", "The in-app ad is now published for Free accounts."));
+    } catch {
+      setToast(t("تعذر نشر الإعلان. تأكد من الرابط الاختياري ثم حاول مجددًا.", "The ad could not be published. Check the optional link and try again."));
+    }
+  };
+
+  const handleSetInAppAdActive = async (id: number, active: boolean) => {
+    if (!isAdmin) return;
+    try {
+      await setInAppAdActiveMutation.mutateAsync({ id, active });
+      setToast(active ? t("تم تفعيل الإعلان.", "Advertisement activated.") : t("تم إيقاف الإعلان.", "Advertisement paused."));
+    } catch {
+      setToast(t("تعذر تحديث حالة الإعلان.", "The advertisement status could not be updated."));
     }
   };
 
@@ -368,11 +410,59 @@ export function OmniLifeCenter() {
   };
 
   const completeHabit = (id: string) => {
-    if (completedHabitIds.includes(id)) return;
+    const habit = habits.find((item) => item.id === id);
+    if (!habit) return;
+    const target = habitDailyTarget(habit.reminderTimes, hasPlanningPremium);
+    const currentCount = habitCompletionCounts[id] ?? 0;
+    if (currentCount >= target) return;
     if (hapticsEnabled && Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setCompletedHabitIds((current) => [...current, id]);
-    setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, streak: habit.streak + 1, emergency: false } : habit));
-    setToast(t("رائع، زادت سلسلة الالتزام اليومية.", "Great work — your streak grew."));
+    const nextCount = currentCount + 1;
+    setHabitCompletionCounts((current) => ({ ...current, [id]: nextCount }));
+    if (nextCount >= target) {
+      setHabits((current) => current.map((item) => item.id === id ? { ...item, streak: item.streak + 1, emergency: false } : item));
+      setToast(t("رائع، اكتمل هدف العادة اليوم.", "Great work — today’s habit goal is complete."));
+    } else setToast(t(`أحسنت، بقي ${target - nextCount} لإكمال هدف اليوم.`, `${target - nextCount} remaining to complete today’s goal.`));
+  };
+
+  const createPlannedTask = (input: TaskDraftInput) => {
+    const id = `task-${Date.now()}`;
+    const task: Task = { id, title: input.title, detail: input.detail || t("مهمة مجدولة جديدة", "New scheduled task"), energy: "medium", priority: "medium", done: false, reschedules: 0, scheduledAt: input.dueAt, reminderOffsets: input.reminderOffsets };
+    setTasks((current) => [task, ...current]);
+    setToast(t("تمت إضافة المهمة وجدولة تذكيراتها.", "Task and its reminders were scheduled."));
+    void scheduleTaskReminderOffsets({ taskId: id, title: task.title, detail: task.detail, dueAt: new Date(input.dueAt), offsets: input.reminderOffsets }).then((scheduled) => {
+      setTasks((current) => current.map((item) => item.id === id ? { ...item, reminderNotificationIds: scheduled.map((entry) => entry.identifier).filter((identifier): identifier is string => Boolean(identifier)) } : item));
+    }).catch(() => setToast(t("أُضيفت المهمة، لكن تعذر جدولة بعض التذكيرات. تحقق من إذن الإشعارات.", "Task added, but some reminders could not be scheduled. Check notification permission.")));
+  };
+
+  const createPlannedHabit = (input: HabitDraftInput) => {
+    const id = `habit-${Date.now()}`;
+    const habit: Habit = { id, title: input.title, detail: input.detail || t("عادة جديدة", "New habit"), category: t("عادة مخصصة", "Custom habit"), frequency: input.frequency, reminderTimes: hasPlanningPremium ? input.reminderTimes : input.reminderTimes.slice(0, 1), streak: 0, emergency: false };
+    setHabits((current) => [habit, ...current]);
+    setToast(t("تمت إضافة العادة وضبط تكرارها.", "Habit added with its recurrence."));
+    void scheduleHabitReminderTimes({ habitId: id, title: habit.title, detail: habit.detail, frequency: habit.frequency, times: habit.reminderTimes.map((time) => new Date(time)) }).then((identifiers) => {
+      setHabits((current) => current.map((item) => item.id === id ? { ...item, reminderNotificationIds: identifiers.filter((identifier): identifier is string => Boolean(identifier)) } : item));
+    }).catch(() => setToast(t("أُضيفت العادة، لكن تعذر جدولة بعض التذكيرات. تحقق من إذن الإشعارات.", "Habit added, but some reminders could not be scheduled. Check notification permission.")));
+  };
+
+  const handleImportContact = async () => {
+    if (isImportingContact) return;
+    setIsImportingContact(true);
+    try {
+      const result = await importSingleDeviceContact();
+      if (result.status === "imported") {
+        const duplicate = contacts.some((contact) => contact.phone.replace(/\D/g, "") === result.contact.phone.replace(/\D/g, ""));
+        if (duplicate) setToast(t("جهة الاتصال موجودة بالفعل في العلاقات.", "This contact is already in Relationships."));
+        else {
+          setContacts((current) => [{ id: `contact-${Date.now()}`, name: result.contact.name, phone: result.contact.phone, relation: t("جهة اتصال", "Contact"), note: t("تم استيرادها من الهاتف", "Imported from your phone") }, ...current]);
+          setToast(t("تم استيراد جهة الاتصال بنجاح.", "Contact imported successfully."));
+        }
+      } else if (result.status === "denied") setToast(t("اسمح بالوصول إلى جهات الاتصال من إعدادات الهاتف ثم أعد المحاولة.", "Allow Contacts access in phone settings, then try again."));
+      else if (result.status === "missing_phone") setToast(t("جهة الاتصال المختارة لا تحتوي رقم هاتف.", "The selected contact does not have a phone number."));
+      else if (result.status === "unsupported") setToast(t("استيراد جهات الاتصال متاح في نسخة Android أو iOS فقط.", "Contact import is available only in Android or iOS builds."));
+      else if (result.status === "failed") setToast(t("تعذر فتح جهات الاتصال. أعد المحاولة بعد تحديث التطبيق.", "Contacts could not be opened. Try again after updating the app."));
+    } finally {
+      setIsImportingContact(false);
+    }
   };
 
   const openTaskSchedule = (taskId: string) => {
@@ -404,8 +494,11 @@ export function OmniLifeCenter() {
       return;
     }
     const id = `${composer}-${Date.now()}`;
-    if (composer === "task") setTasks((current) => [{ id, title: text, detail: t("مهمة جديدة في انتظار البداية", "New task awaiting a start"), energy: "medium", priority: "medium", done: false, reschedules: 0 }, ...current]);
-    if (composer === "habit") setHabits((current) => [{ id, title: text, category: t("عادة جديدة", "New practice"), streak: 0, emergency: false }, ...current]);
+    if (composer === "task" || composer === "habit") {
+      setComposer(null);
+      setPlannerMode(composer);
+      return;
+    }
     if (composer === "idea") setIdeas((current) => [{ id, title: text, detail: t("فكرة جديدة في بنك الأفكار", "A new spark in your idea bank"), old: false, archived: false }, ...current]);
     if (composer === "contact") setContacts((current) => [{ id, name: text, phone: "+20 10 0000 0000", relation: t("علاقة جديدة", "New connection"), note: t("إضافة محلية جديدة", "New local contact"), }, ...current]);
     if (composer === "transaction") setSubs((current) => [{ id, title: text, amount: 12, category: t("اشتراك جديد", "New subscription"), wasteful: false }, ...current]);
@@ -449,13 +542,13 @@ export function OmniLifeCenter() {
   if (!manualProfile && !isAuthenticated) return <ManualAccessGate welcomeSeen={welcomeSeen} onWelcomeSeen={handleWelcomeSeen} onAuthenticated={(profile) => { void handleManualProfile(profile); }} />;
 
   const content = screen === "dashboard" ? dashboard
-    : screen === "tasks" ? <TasksView t={t} tasks={tasks} filter={taskFilter} setFilter={setTaskFilter} onToggle={toggleTask} onBreak={breakFriction} onToggleStep={toggleStep} onReschedule={openTaskSchedule} onDelete={(id) => setTasks((current) => current.filter((task) => task.id !== id))} onAdd={() => setComposer("task")} />
-    : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setComposer("habit")} />
-    : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
+    : screen === "tasks" ? <TasksView t={t} tasks={tasks} filter={taskFilter} setFilter={setTaskFilter} onToggle={toggleTask} onBreak={breakFriction} onToggleStep={toggleStep} onReschedule={openTaskSchedule} onDelete={(id) => setTasks((current) => current.filter((task) => task.id !== id))} onAdd={() => setPlannerMode("task")} />
+    : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} completionCounts={habitCompletionCounts} isPremium={hasPlanningPremium} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onAdd={() => setPlannerMode("habit")} />
+    : screen === "finance" ? <FinanceView t={t} tab={financeTab} setTab={setFinanceTab} subs={subs} ideas={ideas} contacts={contacts} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer(financeTab === "cashflow" ? "transaction" : financeTab === "ideas" ? "idea" : "contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
     : screen === "community" ? <CommunityView userName={manualProfile?.fullName ?? user?.name ?? "OMNI LIFE user"} email={manualProfile?.email ?? user?.email ?? ""} isArabic={isArabic} initialPlan={checkoutPlan} onToast={setToast} />
     : screen === "admin" ? (isAdmin ? <AdminDashboardView isArabic={isArabic} onToast={setToast} /> : <View style={styles.emptyState}><Text style={styles.emptyTitle}>{t("هذه الصفحة مخصصة للمدير.", "This screen is restricted to the administrator.")}</Text></View>)
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} inAppAds={inAppAdsQuery.data ?? []} inAppAdsBusy={createInAppAdMutation.isPending || setInAppAdActiveMutation.isPending} onCreateInAppAd={(input) => { void handleCreateInAppAd(input); }} onSetInAppAdActive={(id, active) => { void handleSetInAppAdActive(id, active); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   const navItems: { key: Exclude<Screen, "notifications" | "admin">; label: string; icon: any }[] = [
@@ -489,7 +582,10 @@ export function OmniLifeCenter() {
           </View>
         </View>
 
-        <View style={styles.main}>{content}</View>
+        <View style={styles.main}>
+          {content}
+          {!entitlementQuery.isLoading && !hasPlanningPremium && (screen === "dashboard" || screen === "tasks" || screen === "habits" || screen === "finance") ? <InAppAdSlot placement={screen === "dashboard" ? "home" : screen} isArabic={isArabic} /> : null}
+        </View>
 
         {screen !== "dashboard" ? <FixedBackControl isArabic={isArabic} showAboveTabs={screen !== "notifications"} label={t("رجوع", "Back")} onPress={() => setScreen("dashboard")} /> : null}
 
@@ -504,6 +600,7 @@ export function OmniLifeCenter() {
         </View> : null}
 
         <SubscriptionPaywall visible={paywallVisible} isArabic={isArabic} onClose={() => setPaywallVisible(false)} onCheckout={(tier) => { setCheckoutPlan(tier); setPaywallVisible(false); setScreen("community"); }} />
+        <TaskHabitEditor mode={plannerMode} isArabic={isArabic} isPremium={hasPlanningPremium} onClose={() => setPlannerMode(null)} onCreateTask={createPlannedTask} onCreateHabit={createPlannedHabit} />
         {toast ? <View style={styles.toast}><Icon name="check-circle" size={17} color={palette.emerald} /><Text style={styles.toastText}>{toast}</Text></View> : null}
 
         <Modal transparent visible={composer !== null} animationType="fade" onRequestClose={() => setComposer(null)}>
@@ -605,29 +702,30 @@ function TaskCard({ task, t, onToggle, onBreak, onToggleStep, onReschedule, onDe
   const energyColor = task.energy === "high" ? palette.coral : task.energy === "low" ? palette.cyan : palette.amber;
   const energyLabel = task.energy === "high" ? t("طاقة عالية", "High energy") : task.energy === "low" ? t("طاقة خفيفة", "Low energy") : t("طاقة متوسطة", "Medium energy");
   const scheduledLabel = task.scheduledAt ? new Date(task.scheduledAt).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }) : null;
-  return <View style={[styles.taskCard, task.done && styles.taskDone]}><View style={styles.taskTop}><Pressable onPress={() => onToggle(task.id)} style={({ pressed }) => [styles.checkBox, task.done && styles.checkBoxDone, pressed && styles.pressed]}><Icon name={task.done ? "check" : ""} size={17} color={palette.canvas} /></Pressable><View style={styles.taskBody}><Text style={[styles.taskTitle, task.done && styles.strike]}>{task.title}</Text><Text style={styles.taskDetail}>{task.detail}</Text>{scheduledLabel ? <Text style={styles.taskDetail}>{t(`الموعد: ${scheduledLabel}`, `Scheduled: ${scheduledLabel}`)}</Text> : null}</View><Tag label={energyLabel} color={energyColor} /></View>
+  const reminderLabel = task.reminderOffsets?.length ? task.reminderOffsets.map((offset) => TASK_REMINDER_OPTIONS.find((option) => option.id === offset)?.labelAr).filter(Boolean).join(" · ") : null;
+  return <View style={[styles.taskCard, task.done && styles.taskDone]}><View style={styles.taskTop}><Pressable onPress={() => onToggle(task.id)} style={({ pressed }) => [styles.checkBox, task.done && styles.checkBoxDone, pressed && styles.pressed]}><Icon name={task.done ? "check" : ""} size={17} color={palette.canvas} /></Pressable><View style={styles.taskBody}><Text style={[styles.taskTitle, task.done && styles.strike]}>{task.title}</Text><Text style={styles.taskDetail}>{task.detail}</Text>{scheduledLabel ? <Text style={styles.taskDetail}>{t(`الموعد: ${scheduledLabel}`, `Scheduled: ${scheduledLabel}`)}</Text> : null}{reminderLabel ? <Text style={[styles.taskDetail, { color: palette.cyan }]}>{t(`تذكير: ${reminderLabel}`, `Reminders: ${reminderLabel}`)}</Text> : null}</View><Tag label={energyLabel} color={energyColor} /></View>
     {task.steps && !task.done ? <View style={styles.microCard}><View style={styles.microHead}><Icon name="bolt" size={16} color={palette.cyan} /><Text style={styles.microTitle}>{t("خطوات كسر التسويف", "Friction-breaker steps")}</Text></View>{task.steps.map((step) => <Pressable key={step.id} onPress={() => onToggleStep(task.id, step.id)} style={({ pressed }) => [styles.microStep, pressed && styles.pressed]}><Icon name={step.done ? "check-circle" : "radio-button-unchecked"} size={17} color={step.done ? palette.emerald : palette.muted} /><Text style={[styles.microCopy, step.done && styles.strike]}>{step.title}</Text></Pressable>)}</View> : null}
     <View style={styles.taskActions}>{!task.done && !task.steps ? <ActionButton label={t("فكّك التسويف", "Break friction")} icon="auto-awesome" onPress={() => onBreak(task.id)} compact /> : <View />}{task.reschedules ? <Tag label={t(`مؤجلة ${task.reschedules}×`, `rescheduled ${task.reschedules}×`)} color={palette.amber} /> : null}<View style={styles.taskIcons}><Pressable onPress={() => onReschedule(task.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="update" size={18} color={palette.amber} /></Pressable><Pressable onPress={() => onDelete(task.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="delete-outline" size={18} color={palette.coral} /></Pressable></View></View>
   </View>;
 }
 
-function HabitsView({ t, section, setSection, habits, wheel, setWheel, average, zenRunning, zenSeconds, onToggleZen, onResetZen, onComplete, onEmergency, onAdd }: { t: (ar: string, en: string) => string; section: "streaks" | "wheel" | "zen"; setSection: (section: "streaks" | "wheel" | "zen") => void; habits: Habit[]; wheel: Record<string, number>; setWheel: (value: Record<string, number>) => void; average: number; zenRunning: boolean; zenSeconds: number; onToggleZen: () => void; onResetZen: () => void; onComplete: (id: string) => void; onEmergency: (id: string) => void; onAdd: () => void }) {
+function HabitsView({ t, section, setSection, habits, completionCounts, isPremium, wheel, setWheel, average, zenRunning, zenSeconds, onToggleZen, onResetZen, onComplete, onEmergency, onAdd }: { t: (ar: string, en: string) => string; section: "streaks" | "wheel" | "zen"; setSection: (section: "streaks" | "wheel" | "zen") => void; habits: Habit[]; completionCounts: Record<string, number>; isPremium: boolean; wheel: Record<string, number>; setWheel: (value: Record<string, number>) => void; average: number; zenRunning: boolean; zenSeconds: number; onToggleZen: () => void; onResetZen: () => void; onComplete: (id: string) => void; onEmergency: (id: string) => void; onAdd: () => void }) {
   const labels = { streaks: t("السلاسل", "Streaks"), wheel: t("عجلة الحياة", "Life wheel"), zen: t("وضع Zen", "Zen mode") };
   const time = `${String(Math.floor(zenSeconds / 60)).padStart(2, "0")}:${String(zenSeconds % 60).padStart(2, "0")}`;
   if (section === "wheel") return <FlatList data={Object.entries(wheel)} keyExtractor={([key]) => key} contentContainerStyle={styles.listContent} ListHeaderComponent={<><ScreenTitle title={t("عجلة الحياة المتوازنة", "Wheel of life")} subtitle={t("اضبط البوصلة عبر ستة أبعاد أساسية.", "Tune the compass across six essential dimensions.")} /><View style={styles.wheelHero}><View><Text style={styles.cardHeading}>{t("مؤشر التوازن الشامل", "Whole-life balance")}</Text><Text style={styles.cardCaption}>{t("التقييم المحلي لمعادلة أيامك.", "A local check-in for your days.")}</Text></View><View style={styles.wheelScore}><Text style={styles.scoreNumber}>{average}%</Text></View></View></>} renderItem={({ item: [key, value] }) => <View style={styles.wheelRow}><View style={styles.wheelLabelRow}><Text style={styles.taskTitle}>{key}</Text><Text style={[styles.wheelValue, { color: palette.cyan }]}>{value}/100</Text></View><View style={styles.wheelControl}><Pressable onPress={() => setWheel({ ...wheel, [key]: Math.max(0, value - 5) })} style={styles.wheelButton}><Icon name="remove" size={17} color={palette.muted} /></Pressable><View style={{ flex: 1 }}><ProgressBar value={value} color={palette.cyan} /></View><Pressable onPress={() => setWheel({ ...wheel, [key]: Math.min(100, value + 5) })} style={styles.wheelButton}><Icon name="add" size={17} color={palette.cyan} /></Pressable></View></View>} ListFooterComponent={<HabitSectionTabs labels={labels} section={section} setSection={setSection} />} />;
   if (section === "zen") return <ScrollView contentContainerStyle={styles.scrollContent}><HabitSectionTabs labels={labels} section={section} setSection={setSection} /><View style={styles.zenCard}><Tag label={t("مساحة بلا مقاطعات", "Distraction-free space")} color={palette.purple} /><Text style={[styles.screenTitle, { textAlign: "center", marginTop: 14 }]}>{t("جلسة تركيز عميق", "Deep focus session")}</Text><Text style={[styles.cardCaption, { textAlign: "center" }]}>{t("اختر مهمة واحدة واترك الباقي لوقت لاحق.", "Choose one task and release the rest for later.")}</Text><View style={[styles.zenRing, zenRunning && { borderColor: palette.cyan }]}><Text style={[styles.zenTime, zenRunning && { color: palette.cyan }]}>{time}</Text><Text style={styles.cardCaption}>{zenRunning ? t("جلسة نشطة", "Session active") : t("جاهز للانطلاق", "Ready when you are")}</Text></View><View style={styles.zenActions}><ActionButton label={zenRunning ? t("إيقاف مؤقت", "Pause") : t("بدء 25 دقيقة", "Start 25 min")} icon={zenRunning ? "pause" : "play-arrow"} onPress={onToggleZen} tone={zenRunning ? "coral" : "cyan"} /><Pressable onPress={onResetZen} style={({ pressed }) => [styles.zenReset, pressed && styles.pressed]}><Icon name="restart-alt" size={20} color={palette.muted} /></Pressable></View><Text style={styles.ambientText}>{t("الصوت المحيط: أمطار خفيفة", "Ambient: light rain")}</Text></View></ScrollView>;
-  return <FlatList data={habits} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<><ScreenTitle title={t("العادات وسلاسل الالتزام", "Habits & streaks")} subtitle={t("يوم الطوارئ يحمي سلسلتك عند الحاجة.", "Emergency Pass protects a streak when needed.")} action={<Pressable onPress={onAdd} style={({ pressed }) => [styles.fab, pressed && styles.pressed]}><Icon name="add" size={23} color={palette.canvas} /></Pressable>} /><HabitSectionTabs labels={labels} section={section} setSection={setSection} /></>} renderItem={({ item }) => <View style={styles.habitCard}><View style={styles.habitHead}><View><Text style={styles.taskTitle}>{item.title}</Text><Text style={styles.taskDetail}>{item.category}</Text></View><View style={styles.streakPill}><Icon name="local-fire-department" size={17} color={palette.amber} /><Text style={styles.streakText}>{item.streak} {t("يومًا", "days")}</Text></View></View><View style={styles.habitActions}><Pressable onPress={() => onEmergency(item.id)} style={({ pressed }) => [styles.passButton, item.emergency && styles.passButtonActive, pressed && styles.pressed]}><Icon name="shield" size={16} color={item.emergency ? palette.purple : palette.muted} /><Text style={[styles.passText, item.emergency && { color: palette.purple }]}>{item.emergency ? t("يوم طوارئ مُفعّل", "Pass active") : t("تفعيل يوم طوارئ", "Use emergency pass")}</Text></Pressable><ActionButton label={t("إتمام اليوم", "Complete")} icon="check" tone="emerald" compact onPress={() => onComplete(item.id)} /></View></View>} />;
+  return <FlatList data={habits} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<><ScreenTitle title={t("العادات وسلاسل الالتزام", "Habits & streaks")} subtitle={t("يوم الطوارئ يحمي سلسلتك عند الحاجة.", "Emergency Pass protects a streak when needed.")} action={<Pressable onPress={onAdd} style={({ pressed }) => [styles.fab, pressed && styles.pressed]}><Icon name="add" size={23} color={palette.canvas} /></Pressable>} /><HabitSectionTabs labels={labels} section={section} setSection={setSection} /></>} renderItem={({ item }) => { const target = habitDailyTarget(item.reminderTimes, isPremium); const completed = completionCounts[item.id] ?? 0; const recurrence = item.frequency === "daily" ? t("يومي", "Daily") : item.frequency === "weekly" ? t("أسبوعي", "Weekly") : item.frequency === "monthly" ? t("شهري", "Monthly") : t("سنوي", "Yearly"); return <View style={styles.habitCard}><View style={styles.habitHead}><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.title}</Text><Text style={styles.taskDetail}>{item.detail}</Text><Text style={[styles.taskDetail, { color: palette.cyan }]}>{recurrence} · {completed}/{target} {t("اليوم", "today")}</Text></View><View style={styles.streakPill}><Icon name="local-fire-department" size={17} color={palette.amber} /><Text style={styles.streakText}>{item.streak} {t("يومًا", "days")}</Text></View></View><View style={styles.habitActions}><Pressable onPress={() => onEmergency(item.id)} style={({ pressed }) => [styles.passButton, item.emergency && styles.passButtonActive, pressed && styles.pressed]}><Icon name="shield" size={16} color={item.emergency ? palette.purple : palette.muted} /><Text style={[styles.passText, item.emergency && { color: palette.purple }]}>{item.emergency ? t("يوم طوارئ مُفعّل", "Pass active") : t("تفعيل يوم طوارئ", "Use emergency pass")}</Text></Pressable><ActionButton label={completed >= target ? t("اكتملت", "Complete") : t("تسجيل مرة", "Log once")} icon="check" tone="emerald" compact onPress={() => onComplete(item.id)} /></View></View>; }} />;
 }
 
 function HabitSectionTabs({ labels, section, setSection }: { labels: Record<"streaks" | "wheel" | "zen", string>; section: "streaks" | "wheel" | "zen"; setSection: (section: "streaks" | "wheel" | "zen") => void }) {
   return <View style={styles.segmented}>{(["streaks", "wheel", "zen"] as const).map((key) => <Pressable key={key} onPress={() => setSection(key)} style={({ pressed }) => [styles.segment, section === key && styles.segmentActive, pressed && styles.pressed]}><Text style={[styles.segmentText, section === key && styles.segmentTextActive]}>{labels[key]}</Text></Pressable>)}</View>;
 }
 
-function FinanceView({ t, tab, setTab, subs, ideas, contacts, onToggleWaste, onConvert, onArchive, onAdd }: { t: (ar: string, en: string) => string; tab: "cashflow" | "ideas" | "contacts"; setTab: (tab: "cashflow" | "ideas" | "contacts") => void; subs: Subscription[]; ideas: Idea[]; contacts: Contact[]; onToggleWaste: (id: string) => void; onConvert: (idea: Idea) => void; onArchive: (id: string) => void; onAdd: () => void }) {
+function FinanceView({ t, tab, setTab, subs, ideas, contacts, onImportContact, importingContact, onToggleWaste, onConvert, onArchive, onAdd }: { t: (ar: string, en: string) => string; tab: "cashflow" | "ideas" | "contacts"; setTab: (tab: "cashflow" | "ideas" | "contacts") => void; subs: Subscription[]; ideas: Idea[]; contacts: Contact[]; onImportContact: () => void; importingContact: boolean; onToggleWaste: (id: string) => void; onConvert: (idea: Idea) => void; onArchive: (id: string) => void; onAdd: () => void }) {
   const income = 2250; const expenses = subs.reduce((sum, sub) => sum + sub.amount, 0) + 840; const cashflow = income - expenses;
   const header = <><ScreenTitle title={t("المال والأفكار", "Money & ideas")} subtitle={t("رادارات بسيطة لاتخاذ قرارات أوضح.", "Simple radars for clearer decisions.")} action={<Pressable onPress={onAdd} style={({ pressed }) => [styles.fab, pressed && styles.pressed]}><Icon name="add" size={23} color={palette.canvas} /></Pressable>} /><View style={styles.segmented}>{(["cashflow", "ideas", "contacts"] as const).map((key) => <Pressable key={key} onPress={() => setTab(key)} style={({ pressed }) => [styles.segment, tab === key && styles.segmentActive, pressed && styles.pressed]}><Text style={[styles.segmentText, tab === key && styles.segmentTextActive]}>{key === "cashflow" ? t("التدفق", "Cashflow") : key === "ideas" ? t("الأفكار", "Ideas") : t("العلاقات", "Contacts")}</Text></Pressable>)}</View></>;
   if (tab === "ideas") return <FlatList data={ideas.filter((item) => !item.archived)} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={header} renderItem={({ item }) => <View style={[styles.ideaCard, item.old && { borderColor: palette.amber + "88" }]}><View style={styles.ideaHead}><Text style={styles.taskTitle}>{item.title}</Text>{item.old ? <Tag label={t("رادار 90+ يوم", "90+ day radar")} color={palette.amber} /> : null}</View><Text style={styles.taskDetail}>{item.detail}</Text><View style={styles.ideaActions}><ActionButton label={t("تحويل لمهمة", "Execute")} icon="play-arrow" compact onPress={() => onConvert(item)} /><Pressable onPress={() => onArchive(item.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="archive" size={18} color={palette.muted} /></Pressable></View></View>} ListEmptyComponent={<Empty text={t("كل الأفكار مرتبة الآن.", "Your idea bank is clear.")} />} />;
-  if (tab === "contacts") return <FlatList data={contacts} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={header} renderItem={({ item }) => <View style={styles.contactCard}><View style={styles.contactAvatar}><Text style={styles.contactInitial}>{item.name.slice(0, 1)}</Text></View><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.name}</Text><Text style={[styles.cardCaption, { color: palette.cyan }]}>{item.phone} · {item.relation}</Text><Text style={styles.taskDetail}>{item.note}</Text></View><Pressable onPress={() => undefined} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="call" size={18} color={palette.emerald} /></Pressable></View>} />;
+  if (tab === "contacts") return <FlatList data={contacts} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<>{header}<View style={[styles.contactCard, { backgroundColor: "rgba(56,216,255,0.08)", borderColor: "rgba(56,216,255,0.32)" }]}><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{t("استيراد من جهات اتصال الهاتف", "Import from phone contacts")}</Text><Text style={styles.taskDetail}>{t("اختر شخصًا واحدًا فقط؛ لا ننسخ دفتر الهاتف كاملًا.", "Pick one person only; OMNI LIFE never copies your whole address book.")}</Text></View><ActionButton label={importingContact ? t("جارٍ الفتح…", "Opening…") : t("اختيار", "Pick")} icon="contacts" tone="cyan" compact onPress={onImportContact} /></View></>} renderItem={({ item }) => <View style={styles.contactCard}><View style={styles.contactAvatar}><Text style={styles.contactInitial}>{item.name.slice(0, 1)}</Text></View><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.name}</Text><Text style={[styles.cardCaption, { color: palette.cyan }]}>{item.phone} · {item.relation}</Text><Text style={styles.taskDetail}>{item.note}</Text></View><Pressable onPress={() => undefined} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="call" size={18} color={palette.emerald} /></Pressable></View>} />;
   return <FlatList data={subs} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<>{header}<View style={styles.cashflowCard}><Text style={styles.cardCaption}>{t("صافي التدفق الشهري", "Net monthly cashflow")}</Text><Text style={[styles.cashflowNumber, { color: cashflow >= 0 ? palette.emerald : palette.coral }]}>${cashflow.toLocaleString()}</Text><View style={styles.cashflowSplit}><TinyStat label={t("الدخل", "Income")} value={`$${income.toLocaleString()}`} color={palette.emerald} /><TinyStat label={t("المصروفات", "Expenses")} value={`$${expenses.toLocaleString()}`} color={palette.coral} /></View></View><View style={styles.radarHeading}><Icon name="radar" size={19} color={palette.amber} /><Text style={styles.sectionTitle}>{t("رادار الاشتراكات", "Subscription detox radar")}</Text></View></>} renderItem={({ item }) => <View style={[styles.subscriptionCard, item.wasteful && { borderColor: palette.coral + "88" }]}><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.title}</Text><Text style={styles.taskDetail}>{item.category} · {t("شهري", "monthly")}</Text></View><View style={{ alignItems: "flex-end", gap: 7 }}><Text style={[styles.subAmount, { color: palette.amber }]}>${item.amount}</Text><Pressable onPress={() => onToggleWaste(item.id)} style={({ pressed }) => [styles.wasteChip, item.wasteful && styles.wasteChipActive, pressed && styles.pressed]}><Text style={[styles.wasteText, item.wasteful && { color: palette.coral }]}>{item.wasteful ? t("مهدر", "Wasteful") : t("مفيد", "Useful")}</Text></Pressable></View></View>} />;
 }
 

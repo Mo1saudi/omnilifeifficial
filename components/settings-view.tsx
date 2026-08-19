@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
+import { AdminAdvertisingPanel, type InAppAdvertisement } from "@/components/admin-advertising-panel";
 
 export type AdminTaskAction = "toggle" | "delete";
 export type AdminHabitAction = "toggle" | "delete";
@@ -42,11 +43,15 @@ type SettingsViewProps = {
   campaigns: Campaign[];
   campaignBusy: boolean;
   onCreateCampaign: (input: { title: string; body: string; category: CampaignCategory; audience: CampaignAudience; delivery: CampaignDelivery; scheduledAt?: Date }) => void;
+  inAppAds: InAppAdvertisement[];
+  inAppAdsBusy: boolean;
+  onCreateInAppAd: (input: { title: string; body: string; ctaLabel: string; placement: InAppAdvertisement["placement"]; destinationUrl?: string }) => void;
+  onSetInAppAdActive: (id: number, active: boolean) => void;
 };
 
 const colors = { canvas: "#07111F", card: "#101F33", cyan: "#38D8FF", emerald: "#4FE1A8", warning: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9", border: "#1C3B56" };
 
-export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onOpenNotifications, onOpenAdminDashboard, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign }: SettingsViewProps) {
+export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onOpenNotifications, onOpenAdminDashboard, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign, inAppAds, inAppAdsBusy, onCreateInAppAd, onSetInAppAdActive }: SettingsViewProps) {
   return <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
     <View style={styles.hero}><View style={styles.heroIcon}><MaterialIcons name="settings" size={23} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.title}>{t("الإعدادات والإدارة", "Settings & administration")}</Text><Text style={styles.subtitle}>{t("خصص الإيقاع والتنبيهات وتجربة OMNI LIFE.", "Personalize your rhythm, alerts, and OMNI LIFE experience.")}</Text></View></View>
 
@@ -71,6 +76,7 @@ export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t
       <Text style={styles.managerTitle}>{t("إدارة العادات", "Manage habits")}</Text>
       {adminHabits.map((habit) => <AdminItem key={habit.id} title={habit.title} status={habit.complete ? t("منجزة اليوم", "Done today") : t("بانتظار الإنجاز", "Pending")} primaryLabel={habit.complete ? t("إلغاء الإنجاز", "Undo") : t("إنجاز", "Complete")} primaryIcon={habit.complete ? "restart-alt" : "check"} onPrimary={() => onAdminHabitAction(habit.id, "toggle")} onDelete={() => onAdminHabitAction(habit.id, "delete")} disabled={adminBusy} />)}
       <CampaignComposer isArabic={isArabic} t={t} busy={campaignBusy} onCreate={onCreateCampaign} />
+      <AdminAdvertisingPanel isArabic={isArabic} busy={inAppAdsBusy} ads={inAppAds} onCreate={onCreateInAppAd} onSetActive={onSetInAppAdActive} />
       <Text style={styles.managerTitle}>{t("آخر الحملات", "Recent campaigns")}</Text>
       {campaigns.length === 0 ? <Text style={styles.auditEmpty}>{t("لا توجد حملات مرسلة أو مجدولة بعد.", "No sent or scheduled campaigns yet.")}</Text> : campaigns.slice(0, 6).map((campaign) => <View key={campaign.id} style={styles.campaignRow}><View style={styles.campaignIcon}><MaterialIcons name="campaign" size={16} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.auditAction}>{campaign.title}</Text><Text style={styles.auditMeta}>{campaign.status} · {campaign.scheduledAt ? new Date(campaign.scheduledAt).toLocaleString(isArabic ? "ar-EG" : "en-US") : new Date(campaign.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US")}</Text></View></View>)}
       <Text style={styles.managerTitle}>{t("سجل التدقيق", "Audit trail")}</Text>

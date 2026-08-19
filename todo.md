@@ -80,6 +80,16 @@
 - [x] Enable least-privilege RLS policies for legacy Supabase tables while retaining secure server-role account and Telegram flows.
 - [x] Validate RLS enforcement and OMNI LIFE authentication and Telegram recovery compatibility before release.
 - [x] Reduce avoidable OMNI LIFE release and startup overhead without weakening security or removing required functionality.
+- [x] Inspect OMNI LIFE Expo linkage and notification configuration for FCM and APNs credential prerequisites.
+- [ ] Configure Android FCM and iOS APNs credentials through the Expo credential workflow.
+- [ ] Build a physical-device OMNI LIFE binary and verify a remote push notification is received successfully.
+- [ ] Configure and validate the first live remote-push rollout for Android FCM only; defer iOS APNs until requested.
+- [x] Add task title, details, date and time selection, and selectable reminder offsets at due time, 15 minutes, 1 hour, 2 hours, and 24 hours before.
+- [x] Enforce the Free plan limit of two selected reminder offsets per task while allowing Pro and Lifetime users all available offsets.
+- [x] Add habit title and details with daily, weekly, monthly, and yearly recurrence choices.
+- [x] Allow multiple completions or reminders per day for habits on paid tiers while restricting that capability for Free users.
+- [x] Add administrator-managed advertising tools for promotional remote notifications and in-app ad placements.
+- [x] Repair the relationships contact-import flow with clear permission handling, reliable contact normalization, and useful failure states.
 - [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
 - [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.

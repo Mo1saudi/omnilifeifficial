@@ -13,7 +13,7 @@ export type OmniNotificationInput = {
 };
 
 export type OmniNotificationPermission = "granted" | "denied" | "unsupported";
-export type HabitReminderRepeat = "once" | "daily" | "weekly";
+export type HabitReminderRepeat = "once" | "daily" | "weekly" | "monthly" | "yearly";
 
 if (supportsNativeNotifications(Platform.OS)) {
   Notifications.setNotificationHandler({
@@ -128,6 +128,31 @@ export async function scheduleHabitReminderNotification(input: OmniNotificationI
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
         weekday: scheduledAt.getDay() + 1,
+        hour: scheduledAt.getHours(),
+        minute: scheduledAt.getMinutes(),
+        ...channel,
+      },
+    });
+  }
+  if (repeat === "monthly") {
+    return Notifications.scheduleNotificationAsync({
+      content: notificationContent(input),
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.MONTHLY,
+        day: scheduledAt.getDate(),
+        hour: scheduledAt.getHours(),
+        minute: scheduledAt.getMinutes(),
+        ...channel,
+      },
+    });
+  }
+  if (repeat === "yearly") {
+    return Notifications.scheduleNotificationAsync({
+      content: notificationContent(input),
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.YEARLY,
+        month: scheduledAt.getMonth() + 1,
+        day: scheduledAt.getDate(),
         hour: scheduledAt.getHours(),
         minute: scheduledAt.getMinutes(),
         ...channel,

@@ -1,6 +1,6 @@
-import { and, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { adminAuditLogs, featureUsageEvents, feedbackSubmissions, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, subscriptionRequests, supportLinks, type AdminAuditLog, type InsertAdminAuditLog, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
+import { adminAuditLogs, featureUsageEvents, feedbackSubmissions, inAppAdvertisements, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, subscriptionRequests, supportLinks, type AdminAuditLog, type InAppAdvertisement, type InsertAdminAuditLog, type InsertInAppAdvertisement, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -214,6 +214,41 @@ export async function createNotificationCampaignDelivery(input: { campaignId: nu
   await database.insert(notificationCampaignDeliveries).values(input).onDuplicateKeyUpdate({
     set: { expoTicketId: input.expoTicketId ?? null, status: input.status, error: input.error ?? null },
   });
+}
+
+export type InAppAdPlacement = "home" | "tasks" | "habits" | "finance";
+
+export async function createInAppAdvertisement(input: Omit<InsertInAppAdvertisement, "id" | "createdAt" | "updatedAt">) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for in-app advertisements");
+  const result = await database.insert(inAppAdvertisements).values(input);
+  const rows = await database.select().from(inAppAdvertisements).where(eq(inAppAdvertisements.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("In-app advertisement was not created");
+  return rows[0];
+}
+
+export async function listInAppAdvertisements(limit = 30): Promise<InAppAdvertisement[]> {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(inAppAdvertisements).orderBy(desc(inAppAdvertisements.createdAt)).limit(limit);
+}
+
+export async function listActiveInAppAdvertisements(placement: InAppAdPlacement): Promise<InAppAdvertisement[]> {
+  const database = await getDb();
+  if (!database) return [];
+  const now = new Date();
+  return database.select().from(inAppAdvertisements).where(and(
+    eq(inAppAdvertisements.active, true),
+    eq(inAppAdvertisements.placement, placement),
+    or(isNull(inAppAdvertisements.startsAt), lte(inAppAdvertisements.startsAt, now)),
+    or(isNull(inAppAdvertisements.endsAt), gte(inAppAdvertisements.endsAt, now)),
+  )).orderBy(desc(inAppAdvertisements.createdAt)).limit(3);
+}
+
+export async function setInAppAdvertisementActive(id: number, active: boolean) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for in-app advertisements");
+  await database.update(inAppAdvertisements).set({ active }).where(eq(inAppAdvertisements.id, id));
 }
 
 export async function createFeedbackSubmission(input: { userId?: number | null; manualEmail?: string | null; userName: string; type: "suggestion" | "question"; message: string }) {

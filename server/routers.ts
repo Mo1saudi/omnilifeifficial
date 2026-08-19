@@ -30,6 +30,16 @@ const campaignInputSchema = z.object({
   scheduledAt: z.date().optional(),
 });
 
+const inAppAdInputSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  body: z.string().trim().min(3).max(500),
+  ctaLabel: z.string().trim().min(2).max(80),
+  placement: z.enum(["home", "tasks", "habits", "finance"]),
+  destinationUrl: z.string().url().max(1024).optional(),
+  startsAt: z.date().optional(),
+  endsAt: z.date().optional(),
+});
+
 function campaignCron(scheduledAt: Date) {
   return `0 ${scheduledAt.getUTCMinutes()} ${scheduledAt.getUTCHours()} ${scheduledAt.getUTCDate()} ${scheduledAt.getUTCMonth() + 1} *`;
 }
@@ -153,6 +163,9 @@ export const appRouter = router({
       return submission;
     }),
   }),
+  advertisements: router({
+    active: publicProcedure.input(z.object({ placement: z.enum(["home", "tasks", "habits", "finance"]) })).query(({ input }) => db.listActiveInAppAdvertisements(input.placement)),
+  }),
   subscriptions: router({
     mine: publicProcedure.query(async ({ ctx }) => db.listSubscriptionsForEmail(requireSignedInIdentity(ctx).email)),
     entitlement: publicProcedure.query(async ({ ctx }) => {
@@ -210,6 +223,24 @@ export const appRouter = router({
         const delivery = await dispatchNotificationCampaign(campaign.id);
         await db.createAdminAuditLog({ actorUserId, action: "send_notification_campaign", targetType: "campaign", targetId: String(campaign.id), details: `${input.category}:${input.audience}:${delivery.accepted}` });
         return { ...campaign, delivery };
+      }),
+    }),
+    advertisements: router({
+      list: omniAdminProcedure.input(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional()).query(({ input }) => db.listInAppAdvertisements(input?.limit ?? 30)),
+      create: omniAdminProcedure.input(inAppAdInputSchema).mutation(async ({ ctx, input }) => {
+        const actorUserId = ctx.user?.id ?? ctx.manualUserId;
+        if (!actorUserId) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator identity is unavailable." });
+        if (input.endsAt && input.startsAt && input.endsAt.getTime() <= input.startsAt.getTime()) throw new TRPCError({ code: "BAD_REQUEST", message: "Advertisement end time must be later than its start time." });
+        const ad = await db.createInAppAdvertisement({ ...input, destinationUrl: input.destinationUrl ?? null, startsAt: input.startsAt ?? null, endsAt: input.endsAt ?? null, active: true, createdByUserId: actorUserId });
+        await db.createAdminAuditLog({ actorUserId, action: "create_in_app_ad", targetType: "advertisement", targetId: String(ad.id), details: `${input.placement}:${input.destinationUrl ?? "no-link"}` });
+        return ad;
+      }),
+      setActive: omniAdminProcedure.input(z.object({ id: z.number().int().positive(), active: z.boolean() })).mutation(async ({ ctx, input }) => {
+        const actorUserId = ctx.user?.id ?? ctx.manualUserId;
+        if (!actorUserId) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator identity is unavailable." });
+        await db.setInAppAdvertisementActive(input.id, input.active);
+        await db.createAdminAuditLog({ actorUserId, action: input.active ? "activate_in_app_ad" : "deactivate_in_app_ad", targetType: "advertisement", targetId: String(input.id), details: input.active ? "active" : "inactive" });
+        return { success: true } as const;
       }),
     }),
     dashboard: router({

@@ -43,6 +43,13 @@
       "when": 1787092549408,
       "tag": "0005_closed_wolf_cub",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1787123444405,
+      "tag": "0006_lying_hulk",
+      "breakpoints": true
     }
   ]
 }

@@ -111,6 +111,26 @@ export const notificationCampaignDeliveries = mysqlTable("notification_campaign_
 
 export type NotificationCampaignDelivery = typeof notificationCampaignDeliveries.$inferSelect;
 
+export const inAppAdvertisements = mysqlTable("in_app_advertisements", {
+  id: int("id").autoincrement().primaryKey(),
+  createdByUserId: int("createdByUserId").notNull(),
+  title: varchar("title", { length: 120 }).notNull(),
+  body: varchar("body", { length: 500 }).notNull(),
+  ctaLabel: varchar("ctaLabel", { length: 80 }).notNull(),
+  placement: mysqlEnum("placement", ["home", "tasks", "habits", "finance"]).notNull(),
+  destinationUrl: varchar("destinationUrl", { length: 1024 }),
+  active: boolean("active").default(true).notNull(),
+  startsAt: timestamp("startsAt"),
+  endsAt: timestamp("endsAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [
+  index("in_app_advertisements_active_idx").on(table.active, table.placement, table.startsAt),
+]);
+
+export type InAppAdvertisement = typeof inAppAdvertisements.$inferSelect;
+export type InsertInAppAdvertisement = typeof inAppAdvertisements.$inferInsert;
+
 export const feedbackSubmissions = mysqlTable("feedback_submissions", {
   id: int("id").autoincrement().primaryKey(),
   userId: int("userId"),

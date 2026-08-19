@@ -70,6 +70,7 @@ const config: ExpoConfig = {
     edgeToEdgeEnabled: true,
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
+    googleServicesFile: "./google-services.json",
     permissions: ["POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM"],
     intentFilters: [
       {
@@ -93,6 +94,12 @@ const config: ExpoConfig = {
   plugins: [
     "expo-router",
     "expo-secure-store",
+    [
+      "expo-contacts",
+      {
+        contactsPermission: "يسمح OMNI LIFE بالوصول إلى جهات اتصالك لإضافة الشخص الذي تختاره إلى قسم العلاقات فقط.",
+      },
+    ],
     [
       "expo-notifications",
       {
