@@ -117,3 +117,4 @@
 - [x] Compact the Home section-card layout so exactly two cards appear in each mobile row.
 - [x] Add daily-expense capture as a primary Finance workflow and include it in the daily financial summary.
 - [x] Add daily, selected-day monthly, and yearly reminder scheduling for recurring financial commitments.
+- [x] Add optional commitment end dates, editable reminder schedules, pause/resume controls, and user-defined early-alert offsets.

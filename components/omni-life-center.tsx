@@ -22,7 +22,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { FixedBackControl } from "@/components/fixed-back-control";
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
 import { InAppAdSlot } from "@/components/in-app-ad-slot";
-import { RecurringFinanceEditor, type RecurringFinanceDraft } from "@/components/recurring-finance-editor";
+import { RecurringFinanceEditor, type RecurringFinanceDraft, type RecurringFinanceKind } from "@/components/recurring-finance-editor";
 import { TaskHabitEditor, type HabitDraftInput, type PlannerMode, type TaskDraftInput } from "@/components/task-habit-editor";
 import { FocusedDashboard } from "@/components/home/focused-dashboard";
 import { CommunityView } from "@/components/community-view";
@@ -43,7 +43,7 @@ import { importSingleDeviceContact } from "@/lib/contact-import";
 import { prioritizeTasksForToday, type DailyEnergyLevel, type DailyMood } from "@/lib/daily-home-guidance";
 import { canAddRecurringFinanceEntry, FREE_RECURRING_FINANCE_LIMIT, type RecurringFinanceReminderFrequency } from "@/lib/recurring-finance-rules";
 import { isRecordedOnDate, parsePositiveEgpAmount } from "@/lib/daily-expense-rules";
-import { scheduleRecurringFinanceReminder } from "@/lib/recurring-finance-reminders";
+import { cancelRecurringFinanceReminders, scheduleRecurringFinanceReminder } from "@/lib/recurring-finance-reminders";
 import { canAccessPremiumFeature, hasPremiumAccess } from "@/lib/subscription-guard";
 import { habitDailyTarget, scheduleHabitReminderTimes, scheduleTaskReminderOffsets, TASK_REMINDER_OPTIONS, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
@@ -70,7 +70,7 @@ type Task = {
 
 type Habit = { id: string; title: string; category: string; detail: string; frequency: HabitFrequency; reminderTimes: string[]; reminderNotificationIds?: string[]; streak: number; emergency: boolean };
 type Idea = { id: string; title: string; detail: string; old: boolean; archived: boolean };
-type Subscription = { id: string; title: string; amount: number; category: string; wasteful: boolean; kind?: "installment" | "savings_circle" | "subscription" | "daily_expense"; recordedAt?: string; reminderFrequency?: RecurringFinanceReminderFrequency; reminderAt?: string; reminderNotificationId?: string };
+type Subscription = { id: string; title: string; amount: number; category: string; wasteful: boolean; kind?: "installment" | "savings_circle" | "subscription" | "daily_expense"; recordedAt?: string; reminderFrequency?: RecurringFinanceReminderFrequency; reminderAt?: string; reminderNotificationIds?: string[]; reminderEnabled?: boolean; endsAt?: string; earlyReminderMinutes?: number };
 type Contact = { id: string; name: string; phone: string; relation: string; note: string };
 type ChatMessage = { id: string; from: "ai" | "user"; text: string };
 
@@ -200,6 +200,7 @@ export function OmniLifeCenter() {
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
   const [isImportingContact, setIsImportingContact] = useState(false);
   const [recurringFinanceEditorVisible, setRecurringFinanceEditorVisible] = useState(false);
+  const [editingRecurringEntryId, setEditingRecurringEntryId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState(seedNotifications);
   const [taskFilter, setTaskFilter] = useState("all");
   const [habitSection, setHabitSection] = useState<"streaks" | "wheel" | "zen">("streaks");
@@ -244,6 +245,12 @@ export function OmniLifeCenter() {
     const today = new Date();
     return subs.reduce((total, entry) => isRecordedOnDate(entry.recordedAt, today) ? total + entry.amount : total, 0);
   }, [subs]);
+  const editingRecurringDraft = useMemo<RecurringFinanceDraft | null>(() => {
+    const entry = editingRecurringEntryId ? subs.find((item) => item.id === editingRecurringEntryId) : undefined;
+    if (!entry || entry.kind === "daily_expense") return null;
+    const kind: RecurringFinanceKind = entry.kind === "installment" || entry.kind === "savings_circle" || entry.kind === "subscription" ? entry.kind : "subscription";
+    return { title: entry.title, amount: entry.amount, kind, reminderFrequency: entry.reminderFrequency ?? "monthly", reminderAt: entry.reminderAt ?? new Date().toISOString(), endsAt: entry.endsAt, earlyReminderMinutes: entry.earlyReminderMinutes ?? 0 };
+  }, [editingRecurringEntryId, subs]);
 
   const openPremiumScreen = (target: Screen) => {
     if (isAdmin || canAccessPremiumFeature(entitlementQuery.data, () => setPaywallVisible(true))) setScreen(target);
@@ -494,7 +501,7 @@ export function OmniLifeCenter() {
     const isDailyExpense = entry.kind === "daily_expense";
     Alert.alert(isDailyExpense ? t("حذف المصروف اليومي؟", "Delete daily expense?") : t("حذف الالتزام المالي؟", "Delete recurring entry?"), isDailyExpense ? t(`سيتم حذف «${entry.title}» من مصروفات اليوم.`, `“${entry.title}” will be removed from today’s expenses.`) : t(`سيتم حذف «${entry.title}» من التزاماتك الدورية.`, `“${entry.title}” will be removed from recurring finances.`), [
       { text: t("إلغاء", "Cancel"), style: "cancel" },
-      { text: t("حذف", "Delete"), style: "destructive", onPress: () => { setSubs((current) => current.filter((item) => item.id !== id)); setToast(isDailyExpense ? t("تم حذف المصروف اليومي.", "Daily expense deleted.") : t("تم حذف الالتزام المالي.", "Recurring entry deleted.")); } },
+      { text: t("حذف", "Delete"), style: "destructive", onPress: () => { void cancelRecurringFinanceReminders(entry.reminderNotificationIds); setSubs((current) => current.filter((item) => item.id !== id)); setToast(isDailyExpense ? t("تم حذف المصروف اليومي.", "Daily expense deleted.") : t("تم حذف الالتزام المالي.", "Recurring entry deleted.")); } },
     ]);
   };
 
@@ -504,22 +511,60 @@ export function OmniLifeCenter() {
       setPaywallVisible(true);
       return;
     }
+    setEditingRecurringEntryId(null);
     setRecurringFinanceEditorVisible(true);
   };
 
-  const createRecurringFinance = (draft: RecurringFinanceDraft) => {
-    const id = `recurring-${Date.now()}`;
-    const entry: Subscription = { id, title: draft.title, amount: draft.amount, category: draft.kind === "installment" ? t("قسط", "Installment") : draft.kind === "savings_circle" ? t("جمعية", "Savings circle") : t("اشتراك", "Subscription"), wasteful: false, kind: draft.kind, recordedAt: new Date().toISOString(), reminderFrequency: draft.reminderFrequency, reminderAt: draft.reminderAt };
-    setSubs((current) => [entry, ...current]);
-    setRecurringFinanceEditorVisible(false);
-    setToast(t("تمت إضافة الالتزام وضبط تذكيره بالجنيه المصري.", "Recurring commitment and reminder added in EGP."));
-    void scheduleRecurringFinanceReminder({ entryId: id, title: entry.title, amount: entry.amount, reminderAt: new Date(draft.reminderAt), frequency: draft.reminderFrequency, isArabic }).then((identifier) => {
-      if (!identifier) {
-        setToast(t("أُضيف الالتزام، وفعّل إذن الإشعارات لتشغيل التذكير.", "Commitment added. Enable notifications to activate its reminder."));
+  const scheduleRecurringEntry = (entry: Subscription) => {
+    if (!entry.reminderFrequency || !entry.reminderAt || entry.reminderEnabled === false) return;
+    void scheduleRecurringFinanceReminder({ entryId: entry.id, title: entry.title, amount: entry.amount, reminderAt: new Date(entry.reminderAt), frequency: entry.reminderFrequency, isArabic, endsAt: entry.endsAt ? new Date(entry.endsAt) : null, earlyReminderMinutes: entry.earlyReminderMinutes ?? 0 }).then((identifiers) => {
+      if (identifiers.length === 0) {
+        setToast(t("تم حفظ الالتزام، وفعّل إذن الإشعارات لتشغيل التذكير.", "Commitment saved. Enable notifications to activate its reminder."));
         return;
       }
-      setSubs((current) => current.map((item) => item.id === id ? { ...item, reminderNotificationId: identifier } : item));
-    }).catch(() => setToast(t("أُضيف الالتزام، لكن تعذر ضبط تذكيره. تحقق من إذن الإشعارات.", "Commitment added, but its reminder could not be scheduled. Check notification permission.")));
+      setSubs((current) => current.map((item) => item.id === entry.id ? { ...item, reminderNotificationIds: identifiers } : item));
+    }).catch(() => setToast(t("تم حفظ الالتزام، لكن تعذر ضبط تذكيره. تحقق من إذن الإشعارات.", "Commitment saved, but its reminder could not be scheduled. Check notification permission.")));
+  };
+
+  const createRecurringFinance = (draft: RecurringFinanceDraft) => {
+    const existing = editingRecurringEntryId ? subs.find((item) => item.id === editingRecurringEntryId) : undefined;
+    const id = existing?.id ?? `recurring-${Date.now()}`;
+    const entry: Subscription = { id, title: draft.title, amount: draft.amount, category: draft.kind === "installment" ? t("قسط", "Installment") : draft.kind === "savings_circle" ? t("جمعية", "Savings circle") : t("اشتراك", "Subscription"), wasteful: existing?.wasteful ?? false, kind: draft.kind, recordedAt: existing?.recordedAt ?? new Date().toISOString(), reminderFrequency: draft.reminderFrequency, reminderAt: draft.reminderAt, endsAt: draft.endsAt, earlyReminderMinutes: draft.earlyReminderMinutes, reminderEnabled: existing?.reminderEnabled ?? true, reminderNotificationIds: [] };
+    if (existing) {
+      void cancelRecurringFinanceReminders(existing.reminderNotificationIds);
+      setSubs((current) => current.map((item) => item.id === id ? entry : item));
+      setToast(t("تم تعديل الالتزام وإعادة ضبط تذكيره.", "Commitment and reminder updated."));
+    } else {
+      setSubs((current) => [entry, ...current]);
+      setToast(t("تمت إضافة الالتزام وضبط تذكيره بالجنيه المصري.", "Recurring commitment and reminder added in EGP."));
+    }
+    setEditingRecurringEntryId(null);
+    setRecurringFinanceEditorVisible(false);
+    scheduleRecurringEntry(entry);
+  };
+
+  const editRecurringFinance = (id: string) => {
+    setEditingRecurringEntryId(id);
+    setRecurringFinanceEditorVisible(true);
+  };
+
+  const toggleRecurringFinanceReminder = (id: string) => {
+    const entry = subs.find((item) => item.id === id);
+    if (!entry || entry.kind === "daily_expense") return;
+    if (entry.reminderEnabled !== false) {
+      void cancelRecurringFinanceReminders(entry.reminderNotificationIds);
+      setSubs((current) => current.map((item) => item.id === id ? { ...item, reminderEnabled: false, reminderNotificationIds: [] } : item));
+      setToast(t("تم إيقاف تذكير الالتزام مؤقتًا.", "Commitment reminder paused."));
+      return;
+    }
+    if (entry.endsAt && new Date(entry.endsAt).getTime() < Date.now()) {
+      setToast(t("انتهى تاريخ هذا الالتزام؛ عدّل تاريخ الانتهاء قبل إعادة التذكير.", "This commitment has ended. Update its end date before resuming reminders."));
+      return;
+    }
+    const resumed = { ...entry, reminderEnabled: true, reminderNotificationIds: [] };
+    setSubs((current) => current.map((item) => item.id === id ? resumed : item));
+    setToast(t("تم تشغيل تذكير الالتزام مجددًا.", "Commitment reminder resumed."));
+    scheduleRecurringEntry(resumed);
   };
 
   const handleImportContact = async () => {
@@ -655,7 +700,7 @@ export function OmniLifeCenter() {
   const content = screen === "dashboard" ? dashboard
     : screen === "tasks" ? <TasksView t={t} tasks={tasks} filter={taskFilter} setFilter={setTaskFilter} onToggle={toggleTask} onBreak={breakFriction} onToggleStep={toggleStep} onReschedule={openTaskSchedule} onDelete={(id) => setTasks((current) => current.filter((task) => task.id !== id))} onAdd={() => setPlannerMode("task")} />
     : screen === "habits" ? <HabitsView t={t} section={habitSection} setSection={setHabitSection} habits={habits} completionCounts={habitCompletionCounts} isPremium={hasPlanningPremium} wheel={wheel} setWheel={setWheel} average={wheelAverage} zenRunning={zenRunning} zenSeconds={zenSeconds} onToggleZen={() => setZenRunning((running) => !running)} onResetZen={() => { setZenRunning(false); setZenSeconds(25 * 60); }} onComplete={completeHabit} onEmergency={(id) => setHabits((current) => current.map((habit) => habit.id === id ? { ...habit, emergency: !habit.emergency } : habit))} onDelete={confirmHabitDeletion} onAdd={() => setPlannerMode("habit")} />
-    : screen === "finance" ? <FinanceView t={t} tab="cashflow" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => setScreen("ideas")} onOpenRelationships={() => setScreen("relationships")} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => { setExpenseAmount(""); setComposer("expense"); }} />
+    : screen === "finance" ? <FinanceView t={t} tab="cashflow" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => setScreen("ideas")} onOpenRelationships={() => setScreen("relationships")} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onEditRecurring={editRecurringFinance} onToggleRecurringReminder={toggleRecurringFinanceReminder} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => { setExpenseAmount(""); setComposer("expense"); }} />
     : screen === "ideas" ? <FinanceView t={t} tab="ideas" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => undefined} onOpenRelationships={() => setScreen("relationships")} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer("idea")} />
     : screen === "relationships" ? <FinanceView t={t} tab="contacts" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => setScreen("ideas")} onOpenRelationships={() => undefined} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer("contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => { void sendAdvice(); }} onPrompt={(prompt) => { void sendAdvice(prompt); }} isLoading={productivityCoachMutation.isPending} />
@@ -714,7 +759,7 @@ export function OmniLifeCenter() {
 
         <SubscriptionPaywall visible={paywallVisible} isArabic={isArabic} onClose={() => setPaywallVisible(false)} onCheckout={(tier) => { setCheckoutPlan(tier); setPaywallVisible(false); setScreen("community"); }} />
         <TaskHabitEditor mode={plannerMode} isArabic={isArabic} isPremium={hasPlanningPremium} onClose={() => setPlannerMode(null)} onCreateTask={createPlannedTask} onCreateHabit={createPlannedHabit} />
-        <RecurringFinanceEditor visible={recurringFinanceEditorVisible} isArabic={isArabic} onClose={() => setRecurringFinanceEditorVisible(false)} onSave={createRecurringFinance} />
+        <RecurringFinanceEditor visible={recurringFinanceEditorVisible} isArabic={isArabic} initialDraft={editingRecurringDraft} onClose={() => { setRecurringFinanceEditorVisible(false); setEditingRecurringEntryId(null); }} onSave={createRecurringFinance} />
         {toast ? <View style={styles.toast}><Icon name="check-circle" size={17} color={palette.emerald} /><Text style={styles.toastText}>{toast}</Text></View> : null}
 
         <Modal transparent visible={composer !== null} animationType="fade" onRequestClose={() => setComposer(null)}>
@@ -836,7 +881,7 @@ function HabitSectionTabs({ labels, section, setSection }: { labels: Record<"str
   return <View style={styles.segmented}>{(["streaks", "wheel", "zen"] as const).map((key) => <Pressable key={key} onPress={() => setSection(key)} style={({ pressed }) => [styles.segment, section === key && styles.segmentActive, pressed && styles.pressed]}><Text style={[styles.segmentText, section === key && styles.segmentTextActive]}>{labels[key]}</Text></Pressable>)}</View>;
 }
 
-function FinanceCashflow({ t, subs, onDelete, onAddExpense, onAddRecurring }: { t: (ar: string, en: string) => string; subs: Subscription[]; onDelete: (id: string) => void; onAddExpense: () => void; onAddRecurring: () => void }) {
+function FinanceCashflow({ t, subs, onDelete, onAddExpense, onAddRecurring, onEditRecurring, onToggleRecurringReminder }: { t: (ar: string, en: string) => string; subs: Subscription[]; onDelete: (id: string) => void; onAddExpense: () => void; onAddRecurring: () => void; onEditRecurring: (id: string) => void; onToggleRecurringReminder: (id: string) => void }) {
   const today = new Date();
   const money = (amount: number) => t(`${amount.toLocaleString("ar-EG")} ج.م`, `${amount.toLocaleString("en-US")} EGP`);
   const dailyExpenses = subs.filter((entry) => entry.kind === "daily_expense" && isRecordedOnDate(entry.recordedAt, today));
@@ -849,17 +894,24 @@ function FinanceCashflow({ t, subs, onDelete, onAddExpense, onAddRecurring }: { 
     if (entry.reminderFrequency === "monthly") return t(`شهريًا يوم ${date.getDate()} · ${time}`, `Monthly on day ${date.getDate()} · ${time}`);
     return t(`سنويًا ${date.getDate()}/${date.getMonth() + 1} · ${time}`, `Yearly ${date.getDate()}/${date.getMonth() + 1} · ${time}`);
   };
+  const lifecycleText = (entry: Subscription) => {
+    const labels = [];
+    if (entry.earlyReminderMinutes) labels.push(t(`تنبيه مبكر ${entry.earlyReminderMinutes} د`, `Early ${entry.earlyReminderMinutes}m`));
+    if (entry.endsAt) labels.push(t(`ينتهي ${new Date(entry.endsAt).toLocaleDateString("ar-EG")}`, `Ends ${new Date(entry.endsAt).toLocaleDateString("en-CA")}`));
+    if (entry.reminderEnabled === false) labels.push(t("التذكير متوقف", "Reminder paused"));
+    return labels.join(" · ");
+  };
   const todayTotal = dailyExpenses.reduce((total, entry) => total + entry.amount, 0);
   const data: ({ type: "expense"; entry: Subscription } | { type: "recurring"; entry: Subscription })[] = [
     ...dailyExpenses.map((entry) => ({ type: "expense" as const, entry })),
     ...recurringEntries.map((entry) => ({ type: "recurring" as const, entry })),
   ];
 
-  return <FlatList data={data} keyExtractor={(item) => `${item.type}-${item.entry.id}`} contentContainerStyle={styles.listContent} ListHeaderComponent={<><ScreenTitle title={t("المال", "Finance")} subtitle={t("سجّل مصروفاتك اليومية أولًا، ثم تابع التزاماتك الدورية.", "Record daily expenses first, then track recurring commitments.")} /><View style={financeStyles.todayCard}><View style={financeStyles.todayHead}><View style={financeStyles.todayIcon}><Icon name="receipt-long" size={20} color={palette.coral} /></View><View style={{ flex: 1 }}><Text style={styles.cardCaption}>{t("إجمالي مصروفات اليوم", "Today’s expenses")}</Text><Text style={financeStyles.todayTotal}>{money(todayTotal)}</Text></View></View><ActionButton label={t("إضافة مصروف يومي", "Add daily expense")} icon="add" tone="coral" onPress={onAddExpense} /></View><View style={financeStyles.sectionHead}><Icon name="receipt" size={18} color={palette.coral} /><Text style={styles.sectionTitle}>{t("مصروفات اليوم", "Today’s expenses")}</Text><View style={{ flex: 1 }} /><Text style={financeStyles.countLabel}>{t(`${dailyExpenses.length} عملية`, `${dailyExpenses.length} entries`)}</Text></View></>} ListEmptyComponent={<Empty text={t("لا توجد مصروفات يومية أو التزامات مسجّلة بعد.", "No daily expenses or recurring commitments recorded yet.")} />} ListFooterComponent={<View style={financeStyles.recurringFooter}><View style={financeStyles.sectionHead}><Icon name="autorenew" size={18} color={palette.amber} /><Text style={styles.sectionTitle}>{t("الالتزامات الدورية", "Recurring commitments")}</Text></View><Text style={styles.cardCaption}>{t("أضف الأقساط والجمعيات والاشتراكات بشكل مستقل عن مصروفاتك اليومية.", "Keep installments, savings circles, and subscriptions separate from daily expenses.")}</Text><ActionButton label={t("إضافة التزام دوري", "Add recurring entry")} icon="add-card" tone="ghost" compact onPress={onAddRecurring} /></View>} renderItem={({ item }) => item.type === "expense" ? <View style={financeStyles.expenseRow}><View style={financeStyles.expenseIcon}><Icon name="shopping-bag" size={17} color={palette.coral} /></View><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.entry.title}</Text><Text style={styles.taskDetail}>{t("مصروف يومي", "Daily expense")}</Text></View><Text style={[styles.subAmount, { color: palette.coral }]}>{money(item.entry.amount)}</Text><Pressable onPress={() => onDelete(item.entry.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="delete-outline" size={17} color={palette.coral} /></Pressable></View> : <View style={financeStyles.recurringRow}><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.entry.title}</Text><Text style={styles.taskDetail}>{item.entry.category} · {reminderText(item.entry)}</Text></View><Text style={[styles.subAmount, { color: palette.amber }]}>{money(item.entry.amount)}</Text><Pressable onPress={() => onDelete(item.entry.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="delete-outline" size={17} color={palette.coral} /></Pressable></View>} />;
+  return <FlatList data={data} keyExtractor={(item) => `${item.type}-${item.entry.id}`} contentContainerStyle={styles.listContent} ListHeaderComponent={<><ScreenTitle title={t("المال", "Finance")} subtitle={t("سجّل مصروفاتك اليومية أولًا، ثم تابع التزاماتك الدورية.", "Record daily expenses first, then track recurring commitments.")} /><View style={financeStyles.todayCard}><View style={financeStyles.todayHead}><View style={financeStyles.todayIcon}><Icon name="receipt-long" size={20} color={palette.coral} /></View><View style={{ flex: 1 }}><Text style={styles.cardCaption}>{t("إجمالي مصروفات اليوم", "Today’s expenses")}</Text><Text style={financeStyles.todayTotal}>{money(todayTotal)}</Text></View></View><ActionButton label={t("إضافة مصروف يومي", "Add daily expense")} icon="add" tone="coral" onPress={onAddExpense} /></View><View style={financeStyles.sectionHead}><Icon name="receipt" size={18} color={palette.coral} /><Text style={styles.sectionTitle}>{t("مصروفات اليوم", "Today’s expenses")}</Text><View style={{ flex: 1 }} /><Text style={financeStyles.countLabel}>{t(`${dailyExpenses.length} عملية`, `${dailyExpenses.length} entries`)}</Text></View></>} ListEmptyComponent={<Empty text={t("لا توجد مصروفات يومية أو التزامات مسجّلة بعد.", "No daily expenses or recurring commitments recorded yet.")} />} ListFooterComponent={<View style={financeStyles.recurringFooter}><View style={financeStyles.sectionHead}><Icon name="autorenew" size={18} color={palette.amber} /><Text style={styles.sectionTitle}>{t("الالتزامات الدورية", "Recurring commitments")}</Text></View><Text style={styles.cardCaption}>{t("أضف الأقساط والجمعيات والاشتراكات بشكل مستقل عن مصروفاتك اليومية.", "Keep installments, savings circles, and subscriptions separate from daily expenses.")}</Text><ActionButton label={t("إضافة التزام دوري", "Add recurring entry")} icon="add-card" tone="ghost" compact onPress={onAddRecurring} /></View>} renderItem={({ item }) => item.type === "expense" ? <View style={financeStyles.expenseRow}><View style={financeStyles.expenseIcon}><Icon name="shopping-bag" size={17} color={palette.coral} /></View><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.entry.title}</Text><Text style={styles.taskDetail}>{t("مصروف يومي", "Daily expense")}</Text></View><Text style={[styles.subAmount, { color: palette.coral }]}>{money(item.entry.amount)}</Text><Pressable onPress={() => onDelete(item.entry.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="delete-outline" size={17} color={palette.coral} /></Pressable></View> : <View style={financeStyles.recurringRow}><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.entry.title}</Text><Text style={styles.taskDetail}>{item.entry.category} · {reminderText(item.entry)}</Text>{lifecycleText(item.entry) ? <Text style={[styles.taskDetail, { color: item.entry.reminderEnabled === false ? palette.amber : palette.cyan }]}>{lifecycleText(item.entry)}</Text> : null}</View><View style={financeStyles.recurringActions}><Text style={[styles.subAmount, { color: palette.amber }]}>{money(item.entry.amount)}</Text><View style={financeStyles.recurringActionRow}><Pressable onPress={() => onEditRecurring(item.entry.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="edit" size={16} color={palette.cyan} /></Pressable><Pressable onPress={() => onToggleRecurringReminder(item.entry.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name={item.entry.reminderEnabled === false ? "notifications-off" : "notifications-active"} size={16} color={item.entry.reminderEnabled === false ? palette.amber : palette.emerald} /></Pressable><Pressable onPress={() => onDelete(item.entry.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="delete-outline" size={16} color={palette.coral} /></Pressable></View></View></View>} />;
 }
 
-function FinanceView({ t, tab, setTab, subs, ideas, contacts, onOpenIdeas, onOpenRelationships, onImportContact, importingContact, onToggleWaste, onDelete, onAddRecurring, onConvert, onArchive, onAdd }: { t: (ar: string, en: string) => string; tab: "cashflow" | "ideas" | "contacts"; setTab: (tab: "cashflow" | "ideas" | "contacts") => void; subs: Subscription[]; ideas: Idea[]; contacts: Contact[]; onOpenIdeas: () => void; onOpenRelationships: () => void; onImportContact: () => void; importingContact: boolean; onToggleWaste: (id: string) => void; onDelete: (id: string) => void; onAddRecurring: () => void; onConvert: (idea: Idea) => void; onArchive: (id: string) => void; onAdd: () => void }) {
-  if (tab === "cashflow") return <FinanceCashflow t={t} subs={subs} onDelete={onDelete} onAddExpense={onAdd} onAddRecurring={onAddRecurring} />;
+function FinanceView({ t, tab, setTab, subs, ideas, contacts, onOpenIdeas, onOpenRelationships, onImportContact, importingContact, onToggleWaste, onDelete, onAddRecurring, onEditRecurring, onToggleRecurringReminder, onConvert, onArchive, onAdd }: { t: (ar: string, en: string) => string; tab: "cashflow" | "ideas" | "contacts"; setTab: (tab: "cashflow" | "ideas" | "contacts") => void; subs: Subscription[]; ideas: Idea[]; contacts: Contact[]; onOpenIdeas: () => void; onOpenRelationships: () => void; onImportContact: () => void; importingContact: boolean; onToggleWaste: (id: string) => void; onDelete: (id: string) => void; onAddRecurring: () => void; onEditRecurring?: (id: string) => void; onToggleRecurringReminder?: (id: string) => void; onConvert: (idea: Idea) => void; onArchive: (id: string) => void; onAdd: () => void }) {
+  if (tab === "cashflow") return <FinanceCashflow t={t} subs={subs} onDelete={onDelete} onAddExpense={onAdd} onAddRecurring={onAddRecurring} onEditRecurring={onEditRecurring ?? (() => undefined)} onToggleRecurringReminder={onToggleRecurringReminder ?? (() => undefined)} />;
   const income = 2250; const expenses = subs.reduce((sum, sub) => sum + sub.amount, 0) + 840; const cashflow = income - expenses;
   const money = (amount: number) => t(`${amount.toLocaleString("ar-EG")} ج.م`, `${amount.toLocaleString("en-US")} EGP`);
   const remainingTab = tab as "cashflow" | "ideas" | "contacts";
@@ -903,6 +955,8 @@ const financeStyles = StyleSheet.create({
   expenseRow: { backgroundColor: palette.card, borderWidth: 1, borderColor: "rgba(255,122,118,0.24)", borderRadius: 16, padding: 12, flexDirection: "row", alignItems: "center", gap: 9 },
   expenseIcon: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,122,118,0.13)" },
   recurringRow: { backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border, borderRadius: 16, padding: 12, flexDirection: "row", alignItems: "center", gap: 9 },
+  recurringActions: { alignItems: "flex-end", gap: 7 },
+  recurringActionRow: { flexDirection: "row", gap: 3 },
   recurringFooter: { marginTop: 4, gap: 8, backgroundColor: "rgba(255,195,107,0.06)", borderWidth: 1, borderColor: "rgba(255,195,107,0.22)", borderRadius: 16, padding: 12 },
 });
 
