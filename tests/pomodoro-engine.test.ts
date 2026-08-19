@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { awardGamification } from "../lib/gamification";
-import { LONG_BREAK_MINUTES, SHORT_BREAK_MINUTES, addPomodoroSession, createPomodoroState, finishPomodoroPhase } from "../lib/pomodoro-engine";
+import { LONG_BREAK_MINUTES, SHORT_BREAK_MINUTES, addPomodoroSession, createPomodoroState, finishPomodoroPhase, normalizePomodoroDurations } from "../lib/pomodoro-engine";
 
 describe("OMNI LIFE multi-session Pomodoro engine", () => {
   it("moves a completed focus session into a short break and then the next focus session", () => {
@@ -26,5 +26,17 @@ describe("OMNI LIFE multi-session Pomodoro engine", () => {
     const next = awardGamification({ xp: 0, level: 1, badges: [], completedTasks: 0, habitDays: 0, financeDays: 0 }, "pomodoro");
     expect(next.gained).toBe(20);
     expect(next.xp).toBe(20);
+  });
+
+  it("uses the user-selected focus, short-break, and long-break durations", () => {
+    const durations = { focusMinutes: 40, shortBreakMinutes: 7, longBreakMinutes: 20 };
+    expect(createPomodoroState(5, 0, durations).secondsRemaining).toBe(40 * 60);
+    expect(finishPomodoroPhase(createPomodoroState(5, 0, durations), durations)).toMatchObject({ phase: "short_break", secondsRemaining: 7 * 60 });
+    expect(finishPomodoroPhase(createPomodoroState(5, 3, durations), durations)).toMatchObject({ phase: "long_break", secondsRemaining: 20 * 60 });
+    expect(addPomodoroSession(createPomodoroState(1, 1, durations), durations)).toMatchObject({ phase: "focus", secondsRemaining: 40 * 60 });
+  });
+
+  it("normalizes duration preferences to safe user-facing bounds", () => {
+    expect(normalizePomodoroDurations({ focusMinutes: 2, shortBreakMinutes: 90, longBreakMinutes: 2 })).toEqual({ focusMinutes: 5, shortBreakMinutes: 30, longBreakMinutes: 5 });
   });
 });

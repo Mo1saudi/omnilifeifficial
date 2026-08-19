@@ -27,6 +27,7 @@ export function getSoundChannel(section: NotificationSoundSection) { return `${S
 export async function loadSoundPreferences(): Promise<SoundPreferences> {
   const stored = await AsyncStorage.getItem(SOUND_PREFERENCES_STORAGE_KEY);
   try { activePreferences = { ...DEFAULT_SOUND_PREFERENCES, ...(stored ? JSON.parse(stored) : {}) }; } catch { activePreferences = DEFAULT_SOUND_PREFERENCES; }
+  await configureNotificationSoundChannels(activePreferences.useCustomSounds);
   return activePreferences;
 }
 

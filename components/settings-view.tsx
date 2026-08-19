@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
 import { AdminAdvertisingPanel, type InAppAdvertisement } from "@/components/admin-advertising-panel";
+import type { PomodoroDurations } from "@/lib/pomodoro-engine";
 
 export type AdminTaskAction = "toggle" | "delete";
 export type AdminHabitAction = "toggle" | "delete";
@@ -24,6 +25,7 @@ type SettingsViewProps = {
   eveningClosureEnabled: boolean;
   eveningClosureAt: Date;
   customNotificationSounds: boolean;
+  pomodoroDurations: PomodoroDurations;
   t: (ar: string, en: string) => string;
   onToggleLanguage: () => void;
   onToggleHaptics: (value: boolean) => void;
@@ -33,6 +35,7 @@ type SettingsViewProps = {
   onOpenEveningClosure: () => void;
   onToggleCustomNotificationSounds: (value: boolean) => void;
   onPreviewNotificationSound: (section: "tasks" | "habits" | "finance" | "persona" | "evening" | "admin") => void;
+  onChangePomodoroDurations: (next: PomodoroDurations) => void;
   onOpenNotifications: () => void;
   onOpenAdminDashboard: () => void;
   isAuthenticated: boolean;
@@ -59,13 +62,16 @@ type SettingsViewProps = {
 
 const colors = { canvas: "#07111F", card: "#101F33", cyan: "#38D8FF", emerald: "#4FE1A8", warning: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9", border: "#1C3B56" };
 
-export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, eveningClosureEnabled, eveningClosureAt, customNotificationSounds, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onToggleEveningClosure, onChangeEveningClosureAt, onOpenEveningClosure, onToggleCustomNotificationSounds, onPreviewNotificationSound, onOpenNotifications, onOpenAdminDashboard, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign, inAppAds, inAppAdsBusy, onCreateInAppAd, onSetInAppAdActive }: SettingsViewProps) {
+export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, eveningClosureEnabled, eveningClosureAt, customNotificationSounds, pomodoroDurations, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onToggleEveningClosure, onChangeEveningClosureAt, onOpenEveningClosure, onToggleCustomNotificationSounds, onPreviewNotificationSound, onChangePomodoroDurations, onOpenNotifications, onOpenAdminDashboard, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign, inAppAds, inAppAdsBusy, onCreateInAppAd, onSetInAppAdActive }: SettingsViewProps) {
   return <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
     <View style={styles.hero}><View style={styles.heroIcon}><MaterialIcons name="settings" size={23} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.title}>{t("إعدادات OMNI LIFE", "OMNI LIFE settings")}</Text><Text style={styles.subtitle}>{t("خصص الإيقاع والتنبيهات وتجربة OMNI LIFE.", "Personalize your rhythm, alerts, and OMNI LIFE experience.")}</Text></View></View>
 
     <SectionTitle label={t("التجربة", "Experience")} />
     <SettingsRow icon="language" title={t("لغة التطبيق", "App language")} description={isArabic ? "العربية" : "English"} action={<Pressable onPress={onToggleLanguage} style={({ pressed }) => [styles.languageButton, pressed && styles.pressed]}><Text style={styles.languageText}>{isArabic ? "EN" : "ع"}</Text></Pressable>} />
     <SettingsRow icon="vibration" title={t("الاستجابة اللمسية", "Haptic feedback")} description={t("تأكيد خفيف عند إنجاز المهام والعادات.", "Light confirmation for task and habit completion.")} action={<Switch value={hapticsEnabled} onValueChange={onToggleHaptics} trackColor={{ false: colors.border, true: "#1F6B80" }} thumbColor={hapticsEnabled ? colors.cyan : colors.muted} />} />
+
+    <SectionTitle label={t("التركيز والبومودورو", "Focus & Pomodoro")} />
+    <View style={styles.pomodoroSettings}><View style={styles.pomodoroSettingsHead}><View style={[styles.rowIcon, { backgroundColor: "rgba(255,122,118,0.12)" }]}><MaterialIcons name="timer" size={19} color="#FF9D9A" /></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>{t("إيقاع جلسات التركيز", "Focus session rhythm")}</Text><Text style={styles.rowDescription}>{t("خصص طول العمل والاستراحات ليناسب طاقتك اليومية.", "Set work and break lengths that fit your daily energy.")}</Text></View></View><DurationStepper label={t("جلسة التركيز", "Focus session")} value={pomodoroDurations.focusMinutes} minimum={5} maximum={90} onChange={(focusMinutes) => onChangePomodoroDurations({ ...pomodoroDurations, focusMinutes })} t={t} /><DurationStepper label={t("استراحة قصيرة", "Short break")} value={pomodoroDurations.shortBreakMinutes} minimum={1} maximum={30} onChange={(shortBreakMinutes) => onChangePomodoroDurations({ ...pomodoroDurations, shortBreakMinutes })} t={t} /><DurationStepper label={t("استراحة طويلة", "Long break")} value={pomodoroDurations.longBreakMinutes} minimum={5} maximum={60} onChange={(longBreakMinutes) => onChangePomodoroDurations({ ...pomodoroDurations, longBreakMinutes })} t={t} /></View>
 
     <SectionTitle label={t("التنبيهات", "Notifications")} />
     <SettingsRow icon="notifications-active" title={t("ملخص اليوم", "Daily briefing")} description={t("ملخص أولوياتك في بداية اليوم.", "A summary of your priorities at the start of the day.")} action={<Switch value={dailyBriefingEnabled} onValueChange={onToggleDailyBriefing} trackColor={{ false: colors.border, true: "#1F6B80" }} thumbColor={dailyBriefingEnabled ? colors.cyan : colors.muted} />} />
@@ -90,6 +96,10 @@ function SectionTitle({ label }: { label: string }) { return <Text style={styles
 
 function SettingsRow({ icon, title, description, action }: { icon: keyof typeof MaterialIcons.glyphMap; title: string; description: string; action: React.ReactNode }) {
   return <View style={styles.row}><View style={styles.rowIcon}><MaterialIcons name={icon} size={19} color={colors.cyan} /></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.rowDescription}>{description}</Text></View>{action}</View>;
+}
+
+function DurationStepper({ label, value, minimum, maximum, onChange, t }: { label: string; value: number; minimum: number; maximum: number; onChange: (next: number) => void; t: (ar: string, en: string) => string }) {
+  return <View style={styles.durationRow}><Text style={styles.durationLabel}>{label}</Text><View style={styles.durationControls}><Pressable onPress={() => onChange(Math.max(minimum, value - 1))} style={({ pressed }) => [styles.durationButton, pressed && styles.pressed]}><MaterialIcons name="remove" size={16} color={colors.ink} /></Pressable><Text style={styles.durationValue}>{value} {t("د", "min")}</Text><Pressable onPress={() => onChange(Math.min(maximum, value + 1))} style={({ pressed }) => [styles.durationButton, pressed && styles.pressed]}><MaterialIcons name="add" size={16} color={colors.ink} /></Pressable></View></View>;
 }
 
 function AdminMetric({ label, value }: { label: string; value: number }) { return <View style={styles.adminMetric}><Text style={styles.adminValue}>{value}</Text><Text style={styles.adminLabel}>{label}</Text></View>; }
@@ -137,6 +147,7 @@ const styles = StyleSheet.create({
   rowDescription: { color: colors.muted, fontSize: 9, lineHeight: 14, marginTop: 2 },
   languageButton: { width: 38, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.12)", borderWidth: 1, borderColor: "rgba(56,216,255,0.42)" },
   languageText: { color: colors.cyan, fontSize: 11, fontWeight: "900" },
+  pomodoroSettings: { gap: 9, padding: 12, borderRadius: 16, backgroundColor: "rgba(255,122,118,0.07)", borderWidth: 1, borderColor: "rgba(255,122,118,0.24)" }, pomodoroSettingsHead: { flexDirection: "row", alignItems: "center", gap: 10 }, durationRow: { minHeight: 38, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.06)", paddingTop: 8 }, durationLabel: { color: colors.ink, fontSize: 10, fontWeight: "800" }, durationControls: { flexDirection: "row", alignItems: "center", gap: 8 }, durationButton: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,122,118,0.18)" }, durationValue: { color: "#FFB3B0", minWidth: 46, textAlign: "center", fontSize: 10, fontWeight: "900" },
   openButton: { width: 38, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.12)", borderWidth: 1, borderColor: "rgba(56,216,255,0.42)" },
   soundCard: { gap: 6, padding: 10, borderRadius: 15, backgroundColor: "rgba(56,216,255,0.06)", borderWidth: 1, borderColor: "rgba(56,216,255,0.18)" }, soundRow: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 8 }, soundLabel: { flex: 1, color: colors.ink, fontSize: 10, fontWeight: "800", textAlign: "right" }, previewButton: { minHeight: 29, paddingHorizontal: 9, borderRadius: 9, flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: colors.cyan }, previewText: { color: colors.canvas, fontSize: 9, fontWeight: "900" },
   closureCard: { padding: 12, gap: 10, borderRadius: 16, backgroundColor: "rgba(181,156,255,0.08)", borderWidth: 1, borderColor: "rgba(181,156,255,0.28)" }, closureHead: { minHeight: 45, flexDirection: "row", alignItems: "center", gap: 10 }, openClosure: { minHeight: 40, borderRadius: 11, backgroundColor: "#B59CFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }, openClosureText: { color: "#07111F", fontSize: 10, fontWeight: "900" },

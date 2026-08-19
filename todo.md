@@ -139,3 +139,4 @@
 - [x] Build a multi-session Pomodoro focus flow with short and long breaks, task-completion decision, extension control, and contextual notifications.
 - [x] Add consented ambient focus-audio controls that pause automatically during Pomodoro breaks.
 - [x] Add section-specific notification channels, sound-preference persistence, and in-settings notification-sound previews.
+- [x] Add persisted settings for customized Pomodoro, short-break, and long-break durations, and apply them to all focus cycles.
