@@ -116,3 +116,4 @@
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.
 - [x] Compact the Home section-card layout so exactly two cards appear in each mobile row.
 - [x] Add daily-expense capture as a primary Finance workflow and include it in the daily financial summary.
+- [x] Add daily, selected-day monthly, and yearly reminder scheduling for recurring financial commitments.
