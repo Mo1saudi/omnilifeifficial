@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 
 import { buildOmniNotificationRoute, parseOmniNotificationTarget, supportsNativeNotifications, type OmniNotificationTarget } from "@/lib/notification-routing";
-import { getDailyEncouragement, getDailyReviewCopy } from "@/lib/daily-home-guidance";
+import { buildEveningReviewSummary, getDailyEncouragement } from "@/lib/daily-home-guidance";
 
 export const OMNI_HIGH_PRIORITY_CHANNEL = "omni-life-high-priority";
 
@@ -175,7 +175,7 @@ export async function scheduleHabitReminderNotification(input: OmniNotificationI
  * Schedules the next twelve days of automatic local OMNI LIFE routines. Date-based
  * triggers allow the morning encouragement to vary by date rather than repeating one phrase.
  */
-export async function scheduleAutomaticOmniRoutineNotifications(isArabic: boolean, previousIds: string[] = []): Promise<OmniRoutineSchedule> {
+export async function scheduleAutomaticOmniRoutineNotifications(isArabic: boolean, previousIds: string[] = [], dailyReview: { completedTasks: number; expenseEgp: number } = { completedTasks: 0, expenseEgp: 0 }): Promise<OmniRoutineSchedule> {
   const permission = await requestOmniNotificationPermissions();
   if (permission !== "granted") return { ids: [], scheduledDays: 0 };
   await Promise.all(previousIds.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined)));
@@ -202,7 +202,7 @@ export async function scheduleAutomaticOmniRoutineNotifications(isArabic: boolea
     const ideasPulse = at(19, 0);
     if (ideasPulse.getTime() > now.getTime()) await schedule(ideasPulse, { title: isArabic ? "فكرة تستحق دقيقة" : "An idea deserves a minute", body: isArabic ? "دوّن فكرة سريعة أو حوّل فكرة موجودة إلى خطوة عملية." : "Capture a quick idea or turn an existing idea into one practical step.", target: { kind: "ideas", id: "daily-idea-pulse" } });
     const review = at(21, 30);
-    if (review.getTime() > now.getTime()) await schedule(review, { title: isArabic ? "مراجعة نهاية اليوم" : "End-of-day review", body: getDailyReviewCopy(isArabic), target: { kind: "dashboard", id: "daily-review" } });
+    if (review.getTime() > now.getTime()) await schedule(review, { title: isArabic ? "مراجعة نهاية اليوم" : "End-of-day review", body: buildEveningReviewSummary({ ...dailyReview, isArabic }), target: { kind: "dashboard", id: "daily-review" } });
   }
   return { ids, scheduledDays: 12 };
 }

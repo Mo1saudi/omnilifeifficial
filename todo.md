@@ -106,6 +106,10 @@
 - [x] Schedule an automatic morning greeting notification with the date-driven daily encouragement message.
 - [x] Schedule automatic in-app engagement reminders for tasks, habits, finance, and ideas without requiring administrator action.
 - [x] Schedule an automatic end-of-day review notification for tasks, financial activity, and daily reflection.
+- [x] Show completed-task count and total recorded daily expenses in the evening review notification.
+- [x] Polish Home section cards into a professional, balanced two-card-per-row layout.
+- [x] Make the daily encouragement card larger and more visually prominent on Home.
+- [x] Expand the administrator app-control dashboard with additional operational management tools.
 - [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
 - [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.

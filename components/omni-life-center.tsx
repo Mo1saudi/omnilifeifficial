@@ -68,7 +68,7 @@ type Task = {
 
 type Habit = { id: string; title: string; category: string; detail: string; frequency: HabitFrequency; reminderTimes: string[]; reminderNotificationIds?: string[]; streak: number; emergency: boolean };
 type Idea = { id: string; title: string; detail: string; old: boolean; archived: boolean };
-type Subscription = { id: string; title: string; amount: number; category: string; wasteful: boolean; kind?: "installment" | "savings_circle" | "subscription" };
+type Subscription = { id: string; title: string; amount: number; category: string; wasteful: boolean; kind?: "installment" | "savings_circle" | "subscription"; recordedAt?: string };
 type Contact = { id: string; name: string; phone: string; relation: string; note: string };
 type ChatMessage = { id: string; from: "ai" | "user"; text: string };
 
@@ -236,6 +236,11 @@ export function OmniLifeCenter() {
   const hasPlanningPremium = isAdmin || hasPremiumAccess(entitlementQuery.data);
   const prioritizedHomeTasks = useMemo(() => prioritizeTasksForToday(tasks, dailyEnergy, dailyMood), [dailyEnergy, dailyMood, tasks]);
   const completedHabitIds = useMemo(() => habits.filter((habit) => (habitCompletionCounts[habit.id] ?? 0) >= habitDailyTarget(habit.reminderTimes, hasPlanningPremium)).map((habit) => habit.id), [habitCompletionCounts, habits, hasPlanningPremium]);
+  const completedTaskCount = useMemo(() => tasks.filter((task) => task.done).length, [tasks]);
+  const dailyExpenseEgp = useMemo(() => {
+    const today = new Date().toDateString();
+    return subs.reduce((total, entry) => entry.recordedAt && new Date(entry.recordedAt).toDateString() === today ? total + entry.amount : total, 0);
+  }, [subs]);
 
   const openPremiumScreen = (target: Screen) => {
     if (isAdmin || canAccessPremiumFeature(entitlementQuery.data, () => setPaywallVisible(true))) setScreen(target);
@@ -352,14 +357,14 @@ export function OmniLifeCenter() {
       try {
         const stored = await AsyncStorage.getItem("omni-life-automatic-routine-ids");
         const previousIds = stored ? JSON.parse(stored) as string[] : [];
-        const result = await scheduleAutomaticOmniRoutineNotifications(isArabic, previousIds);
+        const result = await scheduleAutomaticOmniRoutineNotifications(isArabic, previousIds, { completedTasks: completedTaskCount, expenseEgp: dailyExpenseEgp });
         if (!cancelled && result.ids.length > 0) await AsyncStorage.setItem("omni-life-automatic-routine-ids", JSON.stringify(result.ids));
       } catch (error) {
         console.warn("[Notifications] Automatic routine scheduling failed:", error);
       }
     })();
     return () => { cancelled = true; };
-  }, [isArabic]);
+  }, [completedTaskCount, dailyExpenseEgp, isArabic]);
 
   useEffect(() => {
     void configureOmniNotificationChannel();
@@ -499,7 +504,7 @@ export function OmniLifeCenter() {
   };
 
   const createRecurringFinance = (draft: RecurringFinanceDraft) => {
-    setSubs((current) => [{ id: `recurring-${Date.now()}`, title: draft.title, amount: draft.amount, category: draft.kind === "installment" ? t("قسط", "Installment") : draft.kind === "savings_circle" ? t("جمعية", "Savings circle") : t("اشتراك", "Subscription"), wasteful: false, kind: draft.kind }, ...current]);
+    setSubs((current) => [{ id: `recurring-${Date.now()}`, title: draft.title, amount: draft.amount, category: draft.kind === "installment" ? t("قسط", "Installment") : draft.kind === "savings_circle" ? t("جمعية", "Savings circle") : t("اشتراك", "Subscription"), wasteful: false, kind: draft.kind, recordedAt: new Date().toISOString() }, ...current]);
     setRecurringFinanceEditorVisible(false);
     setToast(t("تمت إضافة الالتزام المالي الدوري بالجنيه المصري.", "Recurring financial entry added in EGP."));
   };
@@ -561,7 +566,7 @@ export function OmniLifeCenter() {
     }
     if (composer === "idea") setIdeas((current) => [{ id, title: text, detail: t("فكرة جديدة في بنك الأفكار", "A new spark in your idea bank"), old: false, archived: false }, ...current]);
     if (composer === "contact") setContacts((current) => [{ id, name: text, phone: "+20 10 0000 0000", relation: t("علاقة جديدة", "New connection"), note: t("إضافة محلية جديدة", "New local contact"), }, ...current]);
-    if (composer === "transaction") setSubs((current) => [{ id, title: text, amount: 12, category: t("اشتراك جديد", "New subscription"), wasteful: false }, ...current]);
+    if (composer === "transaction") setSubs((current) => [{ id, title: text, amount: 12, category: t("اشتراك جديد", "New subscription"), wasteful: false, recordedAt: new Date().toISOString() }, ...current]);
     setToast(t("تمت الإضافة إلى مركز حياتك.", "Added to your life center."));
     setComposer(null);
     setDraft("");

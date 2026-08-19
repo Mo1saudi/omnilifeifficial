@@ -47,3 +47,10 @@ export function prioritizeTasksForToday<T extends PrioritizableTask>(tasks: T[],
 export function getDailyReviewCopy(isArabic: boolean) {
   return isArabic ? "راجع مهامك ومعاملاتك المالية وأفكارك قبل أن تنهي يومك." : "Review your tasks, financial activity, and ideas before closing your day.";
 }
+
+export function buildEveningReviewSummary({ completedTasks, expenseEgp, isArabic }: { completedTasks: number; expenseEgp: number; isArabic: boolean }) {
+  const safeTasks = Math.max(0, Math.floor(completedTasks));
+  const safeExpenses = Math.max(0, expenseEgp);
+  if (isArabic) return `أنجزت ${safeTasks} مهمة اليوم، وإجمالي المصروفات المسجلة: ${safeExpenses.toLocaleString("ar-EG")} ج.م. ${getDailyReviewCopy(true)}`;
+  return `You completed ${safeTasks} task${safeTasks === 1 ? "" : "s"} today, with ${safeExpenses.toLocaleString("en-US")} EGP in recorded expenses. ${getDailyReviewCopy(false)}`;
+}

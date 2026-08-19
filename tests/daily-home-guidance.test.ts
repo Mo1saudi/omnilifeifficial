@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getDailyEncouragement, prioritizeTasksForToday } from "../lib/daily-home-guidance";
+import { buildEveningReviewSummary, getDailyEncouragement, prioritizeTasksForToday } from "../lib/daily-home-guidance";
 
 describe("daily home guidance", () => {
   it("returns a stable date-driven encouragement for the same day", () => {
@@ -15,5 +15,12 @@ describe("daily home guidance", () => {
     ];
     expect(prioritizeTasksForToday(tasks, "high", "good")[0]?.id).toBe("high");
     expect(prioritizeTasksForToday(tasks, "low", "low")[0]?.id).toBe("low");
+  });
+
+  it("includes the completed task count and recorded EGP expenses in the evening review", () => {
+    const summary = buildEveningReviewSummary({ completedTasks: 3, expenseEgp: 245, isArabic: true });
+    expect(summary).toContain("أنجزت 3 مهمة");
+    expect(summary).toContain((245).toLocaleString("ar-EG"));
+    expect(summary).toContain("ج.م");
   });
 });

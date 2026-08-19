@@ -81,7 +81,12 @@ export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completed
           <Metric label={t("المزاج", "Mood")} value={dailyMood === "good" ? t("جيد", "Good") : t("منخفض", "Low")} color={dailyMood === "good" ? colors.emerald : colors.amber} />
           <Metric label={t("المهام", "Tasks")} value={`${pending}`} color={colors.amber} />
         </View>
-        <Text style={styles.wisdom}>{t(`حكمة اليوم: ${encouragement}`, `Today’s encouragement: ${encouragement}`)}</Text>
+      </View>
+
+      <View style={styles.dailyQuoteCard}>
+        <View style={styles.dailyQuoteHead}><View style={styles.dailyQuoteIcon}><MaterialIcons name="auto-awesome" size={20} color={colors.amber} /></View><Text style={styles.dailyQuoteLabel}>{t("حكمة اليوم", "Today’s encouragement")}</Text><View style={{ flex: 1 }} /><Text style={styles.dailyQuoteDate}>{today}</Text></View>
+        <Text style={styles.dailyQuoteText}>{encouragement}</Text>
+        <Text style={styles.dailyQuoteFooter}>{t("خذ منها خطوة صغيرة الآن.", "Turn it into one small action now.")}</Text>
       </View>
 
       <View style={styles.checkInCard}>
@@ -118,7 +123,7 @@ function Metric({ label, value, color }: { label: string; value: string; color: 
 }
 
 function SectionCard({ label, hint, icon, color, onPress }: { label: string; hint: string; icon: keyof typeof MaterialIcons.glyphMap; color: string; onPress: () => void }) {
-  return <Pressable onPress={onPress} style={({ pressed }) => [styles.sectionItem, { borderColor: `${color}38` }, pressed && styles.pressed]}><View style={[styles.sectionIcon, { backgroundColor: `${color}18` }]}><MaterialIcons name={icon} size={19} color={color} /></View><View style={{ flex: 1 }}><Text style={styles.sectionLabel}>{label}</Text><Text style={styles.sectionHint}>{hint}</Text></View><MaterialIcons name="arrow-back" size={15} color={colors.muted} /></Pressable>;
+  return <Pressable onPress={onPress} style={({ pressed }) => [styles.sectionItem, { borderColor: `${color}42` }, pressed && styles.pressed]}><View style={styles.sectionItemHead}><View style={[styles.sectionIcon, { backgroundColor: `${color}18` }]}><MaterialIcons name={icon} size={20} color={color} /></View><View style={[styles.sectionArrow, { backgroundColor: `${color}12` }]}><MaterialIcons name="arrow-back" size={15} color={color} /></View></View><Text style={styles.sectionLabel}>{label}</Text><Text style={styles.sectionHint}>{hint}</Text><View style={[styles.sectionCta, { backgroundColor: `${color}12` }]}><Text style={[styles.sectionCtaText, { color }]}>{"فتح القسم"}</Text></View></Pressable>;
 }
 
 function Choice({ label, icon, selected, color, onPress }: { label: string; icon: keyof typeof MaterialIcons.glyphMap; selected: boolean; color: string; onPress: () => void }) {
@@ -143,7 +148,13 @@ const styles = StyleSheet.create({
   metric: { flex: 1, backgroundColor: "rgba(255,255,255,0.035)", paddingVertical: 8, borderRadius: 10, alignItems: "center" },
   metricLabel: { color: colors.muted, fontSize: 9, fontWeight: "700" },
   metricValue: { fontSize: 13, fontWeight: "900", marginTop: 3 },
-  wisdom: { color: "#D8E6F2", fontSize: 10, lineHeight: 15 },
+  dailyQuoteCard: { borderRadius: 21, padding: 16, gap: 9, backgroundColor: "#142842", borderWidth: 1, borderColor: "rgba(255,195,107,0.42)", shadowColor: "#000", shadowOpacity: 0.17, shadowRadius: 12, elevation: 3 },
+  dailyQuoteHead: { flexDirection: "row", alignItems: "center", gap: 7 },
+  dailyQuoteIcon: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,195,107,0.13)" },
+  dailyQuoteLabel: { color: colors.amber, fontSize: 11, fontWeight: "900" },
+  dailyQuoteDate: { color: colors.muted, fontSize: 8, fontWeight: "700" },
+  dailyQuoteText: { color: colors.ink, fontSize: 17, lineHeight: 26, fontWeight: "900", textAlign: "right" },
+  dailyQuoteFooter: { color: "#D8E6F2", fontSize: 10, fontWeight: "700", textAlign: "right" },
   checkInCard: { borderRadius: 18, padding: 13, gap: 7, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(181,156,255,0.28)" },
   checkInHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   checkInTitle: { color: colors.ink, fontSize: 12, fontWeight: "900", textAlign: "right" },
@@ -155,10 +166,14 @@ const styles = StyleSheet.create({
   sectionCard: { borderRadius: 20, padding: 14, gap: 7, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(56,216,255,0.20)" },
   quickTitle: { color: colors.ink, fontSize: 14, fontWeight: "900" },
   quickText: { color: colors.muted, fontSize: 10, lineHeight: 15 },
-  sectionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 5 },
-  sectionItem: { width: "48.7%", minHeight: 68, borderRadius: 13, padding: 9, gap: 7, flexDirection: "row", alignItems: "center", backgroundColor: "rgba(255,255,255,0.028)", borderWidth: 1 },
-  sectionIcon: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  sectionLabel: { color: colors.ink, fontSize: 10, fontWeight: "900", textAlign: "right" },
-  sectionHint: { color: colors.muted, fontSize: 8, marginTop: 2, textAlign: "right" },
+  sectionGrid: { flexDirection: "row", flexWrap: "wrap", columnGap: 9, rowGap: 9, marginTop: 7, justifyContent: "space-between" },
+  sectionItem: { width: "48.5%", minHeight: 136, borderRadius: 17, padding: 12, gap: 6, backgroundColor: "rgba(255,255,255,0.035)", borderWidth: 1, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 7, elevation: 2 },
+  sectionItemHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  sectionIcon: { width: 39, height: 39, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  sectionArrow: { width: 27, height: 27, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  sectionLabel: { color: colors.ink, fontSize: 13, fontWeight: "900", textAlign: "right", marginTop: 2 },
+  sectionHint: { color: colors.muted, fontSize: 9, lineHeight: 13, minHeight: 26, textAlign: "right" },
+  sectionCta: { alignSelf: "flex-start", borderRadius: 7, paddingHorizontal: 7, paddingVertical: 4 },
+  sectionCtaText: { fontSize: 8, fontWeight: "900" },
   pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
 });
