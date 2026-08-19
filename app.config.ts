@@ -39,6 +39,8 @@ const env = {
   easProjectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? "",
 };
 
+const updatesUrl = env.easProjectId ? `https://u.expo.dev/${env.easProjectId}` : undefined;
+
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
@@ -51,6 +53,17 @@ const config: ExpoConfig = {
       projectId: env.easProjectId,
     },
   },
+  // Fingerprints isolate updates that are compatible with the installed native build.
+  // Native changes still require a new APK; JavaScript and bundled-asset changes can
+  // be delivered through the in-app update prompt.
+  runtimeVersion: { policy: "fingerprint" },
+  updates: updatesUrl
+    ? {
+        url: updatesUrl,
+        checkAutomatically: "NEVER",
+        fallbackToCacheTimeout: 0,
+      }
+    : { enabled: false },
   userInterfaceStyle: "automatic",
   newArchEnabled: true,
   ios: {

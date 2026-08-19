@@ -154,3 +154,4 @@
 - [x] Integrate Gemini through a secure server-side provider path without exposing credentials in the OMNI LIFE mobile client.
 - [x] Connect the validated Google Gemini credential through a server-side adapter for the OMNI LIFE advisor.
 - [x] Diagnose the Android APK installation rejection and apply a safe compatibility fix for OMNI LIFE packages.
+- [x] Add a safe in-app automatic update check with explicit user-controlled application of compatible OTA updates.
