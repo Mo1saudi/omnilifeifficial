@@ -98,9 +98,9 @@ export const appRouter = router({
     })).mutation(async ({ input }) => {
       const response = await invokeLLM({
         model: "gpt-5-mini",
-        maxTokens: 450,
+        reasoning: { effort: "minimal" },
         messages: [
-          { role: "system", content: `You are OMNI LIFE's calm productivity coach. Reply only in ${input.isArabic ? "Arabic" : "English"}. Give practical, brief, non-medical advice. Help the user choose one immediate next action, reduce procrastination, and respect their reported energy and mood. Never claim certainty or diagnose mental health. Use short paragraphs and at most three numbered steps.` },
+          { role: "system", content: `You are OMNI LIFE's calm productivity coach. Reply only in ${input.isArabic ? "Arabic" : "English"}. Give practical, brief, non-medical advice. Help the user choose one immediate next action, reduce procrastination, and respect their reported energy and mood. Never claim certainty or diagnose mental health. Begin with a single action that can be completed in 5–15 minutes, then add at most two short numbered steps.` },
           { role: "user", content: JSON.stringify({ userMessage: input.message, energy: input.energy, mood: input.mood, openTasks: input.tasks.filter((task) => !task.done) }) },
         ],
       });
