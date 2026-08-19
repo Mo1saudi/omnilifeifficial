@@ -124,3 +124,4 @@
 - [x] Add merchant and payee keyword classification to SMS-extracted transactions, with deterministic Arabic and English coverage.
 - [x] Investigate and repair the reported administrator manual-login rejection for the configured account credentials.
 - [x] Add manual transaction category correction and a monthly category-based spending report in Finance.
+- [x] Add configurable monthly budgets per Finance category with budget-status indicators and local exceedance alerts.
