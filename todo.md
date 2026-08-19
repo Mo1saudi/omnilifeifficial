@@ -155,3 +155,6 @@
 - [x] Connect the validated Google Gemini credential through a server-side adapter for the OMNI LIFE advisor.
 - [x] Diagnose the Android APK installation rejection and apply a safe compatibility fix for OMNI LIFE packages.
 - [x] Add a safe in-app automatic update check with explicit user-controlled application of compatible OTA updates.
+- [ ] Configure stable and preview EAS Update channels and prepare a safe compatible-update delivery workflow.
+- [ ] Configure a guarded fully automated preview-to-production EAS Update workflow triggered by approved repository changes.
+- [x] Add local preview and production EAS profiles plus guarded GitHub update workflow definitions.

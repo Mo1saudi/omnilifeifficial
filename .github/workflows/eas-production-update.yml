@@ -1,0 +1,65 @@
+name: Publish compatible OMNI LIFE update
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omni-life-production-update
+  cancel-in-progress: false
+
+jobs:
+  publish-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for Expo access token
+        run: |
+          if [ -z "${{ secrets.EXPO_TOKEN }}" ]; then
+            echo "Missing EXPO_TOKEN. Add a token from Expo to this repository's Actions secrets."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Detect Android-native changes
+      id: native
+      shell: bash
+      run: |
+          changed_files="$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}")"
+          echo "$changed_files"
+          if echo "$changed_files" | grep -Eq '^(app\.config\.ts|eas\.json|package\.json|pnpm-lock\.yaml|plugins/|modules/|android/|ios/)'; then
+            echo "requires_new_apk=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "requires_new_apk=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Explain APK requirement
+        if: steps.native.outputs.requires_new_apk == 'true'
+        run: |
+          echo "A native Android change was detected. No OTA update was published. Build and distribute a new APK from the production profile first."
+
+      - name: Set up Node
+        if: steps.native.outputs.requires_new_apk != 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.native.outputs.requires_new_apk != 'true'
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - name: Publish production update
+        if: steps.native.outputs.requires_new_apk != 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx eas-cli@latest update --channel production --message "Automated update from ${{ github.sha }}" --non-interactive
