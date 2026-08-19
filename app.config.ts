@@ -71,7 +71,9 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
     googleServicesFile: "./google-services.json",
-    permissions: ["POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM"],
+    // READ_SMS is Android-only and requested only after the user enables the opt-in bank-SMS tracker.
+    // Play distribution requires the applicable SMS Permissions Declaration and Data safety disclosure.
+    permissions: ["POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "READ_SMS"],
     intentFilters: [
       {
         action: "VIEW",
