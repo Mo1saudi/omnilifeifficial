@@ -11,13 +11,13 @@ import { scryptSync, timingSafeEqual } from "crypto";
 import * as db from "./db";
 import { dispatchNotificationCampaign, sendSubscriptionStatusPush } from "./notification-campaign-service";
 import { storageGetSignedUrl, storagePut } from "./storage";
-import { invokeLLM } from "./_core/llm";
 import { transcribeAudio } from "./_core/voiceTranscription";
 import { manualLoginSchema, manualRegistrationSchema, telegramPasswordResetConfirmationSchema, telegramPasswordResetRequestSchema } from "../shared/manual-profile-validation.js";
 import * as supabase from "./supabase";
 import { parseVoiceQuickIntent } from "../lib/voice-intent";
 import { generateWeeklyRetrospectives } from "./weekly-retrospective-service";
-import { OMNI_AI_MODEL, OMNI_AI_PROVIDER_NAME } from "../lib/omni-ai-provider";
+import { OMNI_AI_PROVIDER_NAME } from "../lib/omni-ai-provider";
+import { requestGeminiAdvisorGuidance } from "./gemini-advisor-service";
 
 const omniAdminProcedure = publicProcedure.use(({ ctx, next }) => {
   if (!isAuthorizedOmniAdmin(ctx.user?.email ?? ctx.manualUserEmail)) {
@@ -170,17 +170,10 @@ export const appRouter = router({
       mood: z.enum(["good", "low"]),
       tasks: z.array(z.object({ title: z.string().max(160), detail: z.string().max(500), energy: z.enum(["high", "medium", "low"]), priority: z.enum(["high", "medium"]), done: z.boolean() })).max(12),
     })).mutation(async ({ input }) => {
-      const response = await invokeLLM({
-        model: OMNI_AI_MODEL,
-        maxTokens: 700,
-        messages: [
-          { role: "system", content: `You are OMNI LIFE's calm productivity coach. Reply only in ${input.isArabic ? "Arabic" : "English"}. Give practical, brief, non-medical advice. Help the user choose one immediate next action, reduce procrastination, and respect their reported energy and mood. Never claim certainty or diagnose mental health. Do not give investment, lending, tax, or other financial-product recommendations; for money questions, offer neutral budgeting and tracking guidance only. Begin with a single action that can be completed in 5–15 minutes, then add at most two short numbered steps.` },
-          { role: "user", content: JSON.stringify({ userMessage: input.message, energy: input.energy, mood: input.mood, openTasks: input.tasks.filter((task) => !task.done) }) },
-        ],
+      const message = await requestGeminiAdvisorGuidance({
+        systemInstruction: `You are OMNI LIFE's calm productivity coach. Reply only in ${input.isArabic ? "Arabic" : "English"}. Give practical, brief, non-medical advice. Help the user choose one immediate next action, reduce procrastination, and respect their reported energy and mood. Never claim certainty or diagnose mental health. Do not give investment, lending, tax, or other financial-product recommendations; for money questions, offer neutral budgeting and tracking guidance only. Begin with a single action that can be completed in 5–15 minutes, then add at most two short numbered steps.`,
+        userContext: { userMessage: input.message, energy: input.energy, mood: input.mood, openTasks: input.tasks.filter((task) => !task.done) },
       });
-      const rawMessage = response.choices[0]?.message?.content;
-      const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
-      if (!message) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The productivity assistant did not return guidance." });
       return { message, provider: OMNI_AI_PROVIDER_NAME };
     }),
   }),
