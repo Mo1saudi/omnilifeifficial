@@ -157,7 +157,9 @@ const config: ExpoConfig = {
       "expo-build-properties",
       {
         android: {
-          buildArchs: ["armeabi-v7a", "arm64-v8a"],
+          // Publish one 64-bit Android artifact rather than compiling both 32-bit and 64-bit variants.
+          // This keeps the managed build smaller and faster while covering current Play-compatible devices.
+          buildArchs: ["arm64-v8a"],
           minSdkVersion: 24,
         },
       },

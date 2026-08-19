@@ -149,3 +149,4 @@
 - [x] Refine the Pomodoro settings interface with clearer presets, live cycle summary, and easier Arabic RTL duration adjustments.
 - [x] Inspect logs and build configuration, clear only rebuildable caches, and resolve reproducible OMNI LIFE project errors.
 - [x] Clear rebuildable Gradle cache artifacts and restart the OMNI LIFE local development environment.
+- [x] Simplify the Android publication configuration without removing required OMNI LIFE native features.
