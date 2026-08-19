@@ -16,6 +16,7 @@ export type TaskDraftInput = {
   reminderOffsets: TaskReminderOffset[];
   location?: TaskLocation;
   ifThenPlan?: IfThenPlan;
+  estimatedPomodoros: number;
 };
 
 export type HabitDraftInput = {
@@ -49,6 +50,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
   const [taskLocation, setTaskLocation] = useState<TaskLocation | undefined>();
   const [ifThenCondition, setIfThenCondition] = useState("");
   const [ifThenAction, setIfThenAction] = useState("");
+  const [estimatedPomodoros, setEstimatedPomodoros] = useState(1);
   const t = (ar: string, en: string) => isArabic ? ar : en;
 
   useEffect(() => {
@@ -63,6 +65,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
     setTaskLocation(undefined);
     setIfThenCondition("");
     setIfThenAction("");
+    setEstimatedPomodoros(1);
   }, [mode]);
 
   const toggleOffset = (offset: TaskReminderOffset) => {
@@ -101,7 +104,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
         setMessage(t("اختر موعدًا مستقبليًا للمهمة.", "Choose a future due time."));
         return;
       }
-      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium), location: taskLocation, ifThenPlan });
+      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium), location: taskLocation, ifThenPlan, estimatedPomodoros });
       onClose();
       return;
     }
@@ -128,6 +131,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
             <SectionLabel text={t("موعد المهمة", "Task due time")} />
             <NativeDateTimePicker label={t("التاريخ", "Date")} value={dueAt} mode="date" onChange={setDueAt} minimumDate={new Date()} isArabic={isArabic} />
             <NativeDateTimePicker label={t("الوقت", "Time")} value={dueAt} mode="time" onChange={setDueAt} isArabic={isArabic} />
+            <View style={styles.pomodoroCard}><View style={styles.pomodoroHead}><MaterialIcons name="timer" size={18} color={colors.coral} /><View style={{ flex: 1 }}><Text style={styles.pomodoroTitle}>{t("جلسات التركيز المقدّرة", "Estimated Pomodoros")}</Text><Text style={styles.pomodoroSubtitle}>{t("كل جلسة 25 دقيقة، ويمكن تمديدها لاحقًا.", "Each session is 25 minutes; you can extend later.")}</Text></View></View><View style={styles.pomodoroControls}><Pressable onPress={() => setEstimatedPomodoros((current) => Math.max(1, current - 1))} style={styles.pomodoroButton}><MaterialIcons name="remove" size={19} color={colors.ink} /></Pressable><Text style={styles.pomodoroCount}>🍅 {estimatedPomodoros}</Text><Pressable onPress={() => setEstimatedPomodoros((current) => Math.min(99, current + 1))} style={styles.pomodoroButton}><MaterialIcons name="add" size={19} color={colors.ink} /></Pressable></View></View>
             <View style={styles.labelRow}><SectionLabel text={t("اختَر التذكيرات", "Choose reminders")} /><Text style={styles.limit}>{offsets.length}/{taskReminderLimit(isPremium)}</Text></View>
             <View style={styles.optionGrid}>{TASK_REMINDER_OPTIONS.map((option) => <Choice key={option.id} selected={offsets.includes(option.id)} label={isArabic ? option.labelAr : option.labelEn} onPress={() => toggleOffset(option.id)} />)}</View>
             <Pressable onPress={() => { void onCaptureTaskLocation().then((location) => { if (location) { setTaskLocation(location); setMessage(t(`تم ربط المهمة بـ ${location.label} ضمن نصف قطر ${location.radius}م.`, `Task linked to ${location.label} within ${location.radius}m.`)); } else setMessage(t("تعذر الحصول على الموقع. اسمح بإذن الموقع وجرب مرة أخرى.", "Could not get your location. Allow location access and try again.")); }); }} style={[styles.addTime, taskLocation && { borderColor: colors.emerald, backgroundColor: "rgba(79,225,168,0.10)" }]}><MaterialIcons name={taskLocation ? "location-on" : "add-location-alt"} size={18} color={taskLocation ? colors.emerald : colors.cyan} /><Text style={[styles.addTimeText, { color: taskLocation ? colors.emerald : colors.cyan }]}>{taskLocation ? t("تم ربط الموقع الحالي", "Current location linked") : t("ربط المهمة بموقعي الحالي", "Link task to my current location")}</Text></Pressable>
@@ -162,6 +166,7 @@ const styles = StyleSheet.create({
   sectionLabel: { color: colors.ink, fontSize: 11, fontWeight: "900", marginTop: 4, textAlign: "right" }, labelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 }, limit: { color: colors.cyan, fontSize: 10, fontWeight: "900" },
   optionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7 }, choice: { minHeight: 34, paddingHorizontal: 9, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)", borderRadius: 9 }, choiceSelected: { backgroundColor: "rgba(56,216,255,0.12)", borderColor: "rgba(56,216,255,0.65)" }, choiceText: { color: colors.muted, fontSize: 9, fontWeight: "800" },
   hint: { flexDirection: "row", alignItems: "center", gap: 6, padding: 9, backgroundColor: "rgba(255,195,107,0.08)", borderRadius: 10, borderWidth: 1, borderColor: "rgba(255,195,107,0.22)" }, hintText: { color: colors.warning, flex: 1, fontSize: 9, lineHeight: 14 },
+  pomodoroCard: { gap: 9, padding: 10, borderRadius: 13, backgroundColor: "rgba(255,122,118,0.08)", borderWidth: 1, borderColor: "rgba(255,122,118,0.24)" }, pomodoroHead: { flexDirection: "row", alignItems: "center", gap: 7 }, pomodoroTitle: { color: colors.ink, fontSize: 10, fontWeight: "900", textAlign: "right" }, pomodoroSubtitle: { color: colors.muted, fontSize: 9, marginTop: 2, textAlign: "right" }, pomodoroControls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 14 }, pomodoroButton: { width: 34, height: 34, borderRadius: 11, backgroundColor: "rgba(255,122,118,0.18)", alignItems: "center", justifyContent: "center" }, pomodoroCount: { color: colors.coral, fontWeight: "900", minWidth: 65, textAlign: "center", fontSize: 14 },
   ifThenCard: { gap: 8, padding: 10, borderRadius: 13, backgroundColor: "rgba(255,195,107,0.07)", borderWidth: 1, borderColor: "rgba(255,195,107,0.24)" }, ifThenHead: { flexDirection: "row", alignItems: "center", gap: 7 }, ifThenTitle: { color: colors.warning, fontSize: 10, fontWeight: "900", textAlign: "right" }, ifThenSubtitle: { color: colors.muted, fontSize: 9, marginTop: 2, textAlign: "right" }, ifThenInput: { minHeight: 40, color: colors.ink, borderWidth: 1, borderColor: "rgba(255,195,107,0.22)", borderRadius: 10, paddingHorizontal: 10, backgroundColor: colors.canvas, fontSize: 10 },
   timeRow: { flexDirection: "row", alignItems: "center", gap: 7 }, remove: { width: 38, height: 38, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,122,118,0.09)" },
   addTime: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 11, borderWidth: 1, borderColor: "rgba(56,216,255,0.32)", backgroundColor: "rgba(56,216,255,0.07)" }, addTimeText: { fontWeight: "900", fontSize: 10 },

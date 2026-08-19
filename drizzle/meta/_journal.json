@@ -64,6 +64,13 @@
       "when": 1787139151615,
       "tag": "0008_high_owl",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1787140270586,
+      "tag": "0009_brainy_joystick",
+      "breakpoints": true
     }
   ]
 }

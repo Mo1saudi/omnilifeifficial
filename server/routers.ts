@@ -136,7 +136,7 @@ export const appRouter = router({
     current: publicProcedure.query(async ({ ctx }) => db.getBehavioralState(requireSignedInIdentity(ctx).email)),
     save: publicProcedure
       .input(z.object({
-        tasks: z.array(z.object({ id: z.string().min(1).max(128), title: z.string().trim().min(1).max(160), detail: z.string().max(1000), energy: z.enum(["high", "medium", "low"]), priority: z.enum(["high", "medium"]), done: z.boolean(), reschedules: z.number().int().min(0), scheduledAt: z.string().datetime().optional(), ifThenPlan: z.object({ ifCondition: z.string().trim().min(1).max(180), thenAction: z.string().trim().min(1).max(220) }).optional(), energyImpact: z.enum(["recharge", "balanced", "drain"]).optional(), isMicroGoal: z.boolean().optional() })).max(200),
+        tasks: z.array(z.object({ id: z.string().min(1).max(128), title: z.string().trim().min(1).max(160), detail: z.string().max(1000), energy: z.enum(["high", "medium", "low"]), priority: z.enum(["high", "medium"]), done: z.boolean(), reschedules: z.number().int().min(0), scheduledAt: z.string().datetime().optional(), ifThenPlan: z.object({ ifCondition: z.string().trim().min(1).max(180), thenAction: z.string().trim().min(1).max(220) }).optional(), energyImpact: z.enum(["recharge", "balanced", "drain"]).optional(), isMicroGoal: z.boolean().optional(), estimatedPomodoros: z.number().int().min(1).max(99).optional(), completedPomodoros: z.number().int().min(0).max(999).optional() })).max(200),
         habits: z.array(z.object({ id: z.string().min(1).max(128), title: z.string().trim().min(1).max(160), detail: z.string().max(1000), frequency: z.enum(["daily", "weekly", "monthly", "yearly"]), reminderTimes: z.array(z.string().datetime()).max(8), streak: z.number().int().min(0), ifThenPlan: z.object({ ifCondition: z.string().trim().min(1).max(180), thenAction: z.string().trim().min(1).max(220) }).optional(), isMicroGoal: z.boolean().optional() })).max(100),
       }))
       .mutation(async ({ ctx, input }) => {
@@ -144,6 +144,11 @@ export const appRouter = router({
         await db.upsertBehavioralState({ email: identity.email, ...input });
         return { ok: true };
       }),
+    recordFocusSession: publicProcedure.input(z.object({ taskId: z.string().min(1).max(128), sessionIndex: z.number().int().min(1).max(999), durationMinutes: z.number().int().min(1).max(120).default(25) })).mutation(async ({ ctx, input }) => {
+      const identity = requireSignedInIdentity(ctx);
+      await db.recordFocusSession({ email: identity.email, ...input });
+      return { ok: true };
+    }),
   }),
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),

@@ -1,8 +1,8 @@
 export type GamificationState = { xp: number; level: number; badges: string[]; completedTasks: number; habitDays: number; financeDays: number };
 export const XP_PER_LEVEL = 500;
 export const ACHIEVEMENTS = { consistency: "سيد الالتزام", superAchiever: "المنجز الخارق", moneyMaster: "السيطرة المالية" } as const;
-export type GamificationAction = "task" | "high_priority_task" | "habit" | "expense" | "idea";
-const XP: Record<GamificationAction, number> = { task: 10, high_priority_task: 25, habit: 15, expense: 5, idea: 5 };
+export type GamificationAction = "task" | "high_priority_task" | "habit" | "expense" | "idea" | "pomodoro";
+const XP: Record<GamificationAction, number> = { task: 10, high_priority_task: 25, habit: 15, expense: 5, idea: 5, pomodoro: 20 };
 
 export function awardGamification(state: GamificationState, action: GamificationAction): GamificationState & { gained: number; leveledUp: boolean; newBadges: string[] } {
   const gained = XP[action];

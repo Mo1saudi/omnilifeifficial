@@ -135,3 +135,7 @@
 - [x] Build the distraction-free Tunnel Vision focus mode with one-task progression, completion, and defer-to-tomorrow actions.
 - [x] Add an evening brain-dump closure ritual with an adjustable default 11:00 PM reminder and next-day task creation.
 - [x] Add post-task energy-impact feedback and weekly recharge-versus-drain insights.
+- [x] Add estimated and completed Pomodoro fields, task-card progress badges, focus-session persistence, and 20 XP per completed session.
+- [x] Build a multi-session Pomodoro focus flow with short and long breaks, task-completion decision, extension control, and contextual notifications.
+- [x] Add consented ambient focus-audio controls that pause automatically during Pomodoro breaks.
+- [x] Add section-specific notification channels, sound-preference persistence, and in-settings notification-sound previews.

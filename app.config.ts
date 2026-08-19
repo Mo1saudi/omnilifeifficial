@@ -110,6 +110,7 @@ const config: ExpoConfig = {
         enableBackgroundRemoteNotifications: true,
       },
     ],
+    "./plugins/with-omni-notification-sounds",
     [
       "expo-audio",
       {

@@ -3,6 +3,7 @@ import * as Notifications from "expo-notifications";
 
 import { buildOmniNotificationRoute, parseOmniNotificationTarget, supportsNativeNotifications, type OmniNotificationTarget } from "@/lib/notification-routing";
 import { buildEveningReviewSummary, getDailyEncouragement } from "@/lib/daily-home-guidance";
+import { configureNotificationSoundChannels, getSoundChannel, getSoundFile, type NotificationSoundSection } from "@/lib/notification-sound-service";
 
 export const OMNI_HIGH_PRIORITY_CHANNEL = "omni-life-high-priority";
 
@@ -10,6 +11,7 @@ export type OmniNotificationInput = {
   title: string;
   body: string;
   target: OmniNotificationTarget;
+  section?: NotificationSoundSection;
   badge?: number;
 };
 
@@ -30,6 +32,7 @@ if (supportsNativeNotifications(Platform.OS)) {
 }
 
 export async function configureOmniNotificationChannel() {
+  await configureNotificationSoundChannels();
   if (Platform.OS !== "android") return null;
 
   return Notifications.setNotificationChannelAsync(OMNI_HIGH_PRIORITY_CHANNEL, {
@@ -65,11 +68,24 @@ export async function requestOmniNotificationPermissions(): Promise<OmniNotifica
   return permissions.granted && iOSAuthorized ? "granted" : "denied";
 }
 
-function notificationContent({ title, body, target, badge = 1 }: OmniNotificationInput): Notifications.NotificationContentInput {
+function notificationSection(input: Pick<OmniNotificationInput, "target" | "section">): NotificationSoundSection {
+  if (input.section) return input.section;
+  if (input.target.id === "evening-brain-dump") return "evening";
+  if (input.target.kind === "habit") return "habits";
+  if (input.target.kind === "finance") return "finance";
+  if (input.target.kind === "ideas") return "persona";
+  return "tasks";
+}
+
+function sectionChannel(input: Pick<OmniNotificationInput, "target" | "section">) {
+  return Platform.OS === "android" ? { channelId: getSoundChannel(notificationSection(input)) } : {};
+}
+
+function notificationContent({ title, body, target, section, badge = 1 }: OmniNotificationInput): Notifications.NotificationContentInput {
   return {
     title,
     body,
-    sound: "default",
+    sound: getSoundFile(notificationSection({ target, section })),
     badge,
     color: "#38D8FF",
     priority: Notifications.AndroidNotificationPriority.MAX,
@@ -81,13 +97,18 @@ function notificationContent({ title, body, target, badge = 1 }: OmniNotificatio
   };
 }
 
+/** Central sound-aware dispatcher for section notifications and contextual focus alerts. */
+export async function sendAppNotification(input: OmniNotificationInput) {
+  return sendInstantHighPriorityNotification(input);
+}
+
 export async function sendInstantHighPriorityNotification(input: OmniNotificationInput) {
   const permission = await requestOmniNotificationPermissions();
   if (permission !== "granted") return null;
 
   return Notifications.scheduleNotificationAsync({
     content: notificationContent(input),
-    trigger: Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : null,
+    trigger: Platform.OS === "android" ? sectionChannel(input) as Notifications.NotificationTriggerInput : null,
   });
 }
 
@@ -101,7 +122,7 @@ export async function scheduleHighPriorityNotification(input: OmniNotificationIn
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,
       date: scheduledAt,
-      ...(Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {}),
+      ...sectionChannel(input),
     },
   });
 }
@@ -116,17 +137,23 @@ export async function scheduleEveningBrainDumpReminder(isArabic: boolean, at: Da
       title: isArabic ? "وقت إغلاق اليوم" : "Time to close the day",
       body: isArabic ? "اكتب ما يشغل بالك للغد، ثم اترك يومك ينتهي بهدوء." : "Write down what is on your mind for tomorrow, then let the day end calmly.",
       target: { kind: "dashboard", id: "evening-brain-dump" },
+      section: "evening",
     }),
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
       hour: at.getHours(),
       minute: at.getMinutes(),
-      ...(Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {}),
+      ...sectionChannel({ target: { kind: "dashboard", id: "evening-brain-dump" }, section: "evening" }),
     },
   });
 }
 
 export async function cancelEveningBrainDumpReminder(identifier?: string | null) {
+  if (identifier) await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
+}
+
+/** Safely cancels a one-off OMNI LIFE scheduled alert, including a replaced Pomodoro cycle alert. */
+export async function cancelScheduledOmniNotification(identifier?: string | null) {
   if (identifier) await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
 }
 
@@ -136,7 +163,7 @@ export async function scheduleHabitReminderNotification(input: OmniNotificationI
   if (permission !== "granted") return null;
   if (repeat === "once" && scheduledAt.getTime() <= Date.now()) throw new Error("The notification time must be in the future.");
 
-  const channel = Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {};
+  const channel = sectionChannel(input);
   if (repeat === "daily") {
     return Notifications.scheduleNotificationAsync({
       content: notificationContent(input),
@@ -208,7 +235,7 @@ export async function scheduleAutomaticOmniRoutineNotifications(isArabic: boolea
   const schedule = async (date: Date, input: OmniNotificationInput) => {
     const id = await Notifications.scheduleNotificationAsync({
       content: notificationContent(input),
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...(Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {}) },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...sectionChannel(input) },
     });
     ids.push(id);
   };
@@ -218,15 +245,15 @@ export async function scheduleAutomaticOmniRoutineNotifications(isArabic: boolea
     day.setDate(now.getDate() + offset);
     const at = (hour: number, minute: number) => { const date = new Date(day); date.setHours(hour, minute, 0, 0); return date; };
     const morning = at(8, 0);
-    if (morning.getTime() > now.getTime()) await schedule(morning, { title: isArabic ? "صباح الخير من OMNI LIFE" : "Good morning from OMNI LIFE", body: getDailyEncouragement(day), target: { kind: "dashboard", id: "daily-greeting" } });
+    if (morning.getTime() > now.getTime()) await schedule(morning, { title: isArabic ? "صباح الخير من OMNI LIFE" : "Good morning from OMNI LIFE", body: getDailyEncouragement(day), target: { kind: "dashboard", id: "daily-greeting" }, section: "persona" });
     const taskPulse = at(12, 30);
-    if (taskPulse.getTime() > now.getTime()) await schedule(taskPulse, { title: isArabic ? "لحظة إنجاز صغيرة" : "A small progress moment", body: isArabic ? "راجع مهمة واحدة واختر خطوة لا تحتاج أكثر من عشر دقائق." : "Review one task and choose a step that needs no more than ten minutes.", target: { kind: "task", id: "daily-task-pulse" } });
+    if (taskPulse.getTime() > now.getTime()) await schedule(taskPulse, { title: isArabic ? "لحظة إنجاز صغيرة" : "A small progress moment", body: isArabic ? "راجع مهمة واحدة واختر خطوة لا تحتاج أكثر من عشر دقائق." : "Review one task and choose a step that needs no more than ten minutes.", target: { kind: "task", id: "daily-task-pulse" }, section: "tasks" });
     const financePulse = at(17, 0);
-    if (financePulse.getTime() > now.getTime()) await schedule(financePulse, { title: isArabic ? "نبضة المال" : "Money pulse", body: isArabic ? "راجع التزاماتك أو سجّل أي معاملة مالية قبل أن تنساها." : "Review recurring entries or record financial activity before you forget it.", target: { kind: "finance", id: "daily-finance-pulse" } });
+    if (financePulse.getTime() > now.getTime()) await schedule(financePulse, { title: isArabic ? "نبضة المال" : "Money pulse", body: isArabic ? "راجع التزاماتك أو سجّل أي معاملة مالية قبل أن تنساها." : "Review recurring entries or record financial activity before you forget it.", target: { kind: "finance", id: "daily-finance-pulse" }, section: "finance" });
     const ideasPulse = at(19, 0);
-    if (ideasPulse.getTime() > now.getTime()) await schedule(ideasPulse, { title: isArabic ? "فكرة تستحق دقيقة" : "An idea deserves a minute", body: isArabic ? "دوّن فكرة سريعة أو حوّل فكرة موجودة إلى خطوة عملية." : "Capture a quick idea or turn an existing idea into one practical step.", target: { kind: "ideas", id: "daily-idea-pulse" } });
+    if (ideasPulse.getTime() > now.getTime()) await schedule(ideasPulse, { title: isArabic ? "فكرة تستحق دقيقة" : "An idea deserves a minute", body: isArabic ? "دوّن فكرة سريعة أو حوّل فكرة موجودة إلى خطوة عملية." : "Capture a quick idea or turn an existing idea into one practical step.", target: { kind: "ideas", id: "daily-idea-pulse" }, section: "persona" });
     const review = at(21, 30);
-    if (review.getTime() > now.getTime()) await schedule(review, { title: isArabic ? "مراجعة نهاية اليوم" : "End-of-day review", body: buildEveningReviewSummary({ ...dailyReview, isArabic }), target: { kind: "dashboard", id: "daily-review" } });
+    if (review.getTime() > now.getTime()) await schedule(review, { title: isArabic ? "مراجعة نهاية اليوم" : "End-of-day review", body: buildEveningReviewSummary({ ...dailyReview, isArabic }), target: { kind: "dashboard", id: "daily-review" }, section: "evening" });
   }
   return { ids, scheduledDays: 12 };
 }

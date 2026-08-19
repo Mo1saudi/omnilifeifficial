@@ -38,6 +38,8 @@ export const tasks = mysqlTable("tasks", {
   ifThenPlan: text("ifThenPlan"),
   energyImpact: mysqlEnum("energyImpact", ["recharge", "balanced", "drain"]),
   isMicroGoal: boolean("isMicroGoal").default(false).notNull(),
+  estimatedPomodoros: int("estimatedPomodoros").default(1).notNull(),
+  completedPomodoros: int("completedPomodoros").default(0).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => [index("tasks_email_schedule_idx").on(table.email, table.scheduledAt)]);
@@ -56,10 +58,21 @@ export const habits = mysqlTable("habits", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => [index("habits_email_updated_idx").on(table.email, table.updatedAt)]);
 
+export const focusSessions = mysqlTable("focus_sessions", {
+  id: int("id").autoincrement().primaryKey(),
+  taskId: varchar("taskId", { length: 128 }).notNull(),
+  email: varchar("email", { length: 320 }).notNull(),
+  sessionIndex: int("sessionIndex").notNull(),
+  durationMinutes: int("durationMinutes").notNull().default(25),
+  completedAt: timestamp("completedAt").defaultNow().notNull(),
+}, (table) => [index("focus_sessions_task_idx").on(table.taskId, table.completedAt), index("focus_sessions_email_idx").on(table.email, table.completedAt)]);
+
 export type Task = typeof tasks.$inferSelect;
 export type InsertTask = typeof tasks.$inferInsert;
 export type Habit = typeof habits.$inferSelect;
 export type InsertHabit = typeof habits.$inferInsert;
+export type FocusSession = typeof focusSessions.$inferSelect;
+export type InsertFocusSession = typeof focusSessions.$inferInsert;
 
 export const adminAuditLogs = mysqlTable("admin_audit_logs", {
   id: int("id").autoincrement().primaryKey(),
