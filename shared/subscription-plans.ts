@@ -8,7 +8,10 @@ export const SUBSCRIPTION_PLANS = {
   comped: { tier: "comped", title: "Complimentary Pro", priceEgp: 0, durationDays: null, fullAccess: true, adFree: true, savingsText: "وصول استثنائي" },
 } as const;
 
-export const PAYMENT_DESTINATION = { phone: "01099526347", methods: ["instapay", "vodafone_cash"] as const };
+export const PAYMENT_METHODS = {
+  instapay: { label: "InstaPay", url: "https://ipn.eg/S/mosaudi/instapay/1P8VGl" },
+  vodafone_cash: { label: "Vodafone Cash", url: "http://vf.eg/vfcash?id=mt&qrId=sZttJT" },
+} as const;
 
 export function isPaidTier(tier: SubscriptionTier) {
   return tier === "pro_monthly" || tier === "pro_annual" || tier === "lifetime" || tier === "comped";

@@ -90,6 +90,8 @@
 - [x] Allow multiple completions or reminders per day for habits on paid tiers while restricting that capability for Free users.
 - [x] Add administrator-managed advertising tools for promotional remote notifications and in-app ad placements.
 - [x] Repair the relationships contact-import flow with clear permission handling, reliable contact normalization, and useful failure states.
+- [x] Replace the displayed manual-payment phone number with user-provided InstaPay and Vodafone Cash payment-link buttons after method selection.
+- [x] Display financial transactions and monetary amounts across OMNI LIFE in Egyptian pounds (EGP) rather than dollars.
 - [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
 - [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.
