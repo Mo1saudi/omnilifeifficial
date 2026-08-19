@@ -5,6 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
 import { TASK_REMINDER_OPTIONS, habitDailyTarget, normalizeTaskReminderOffsets, taskReminderLimit, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
 import type { TaskLocation } from "@/lib/task-geofencing";
+import type { IfThenPlan } from "@/lib/behavioral-recovery";
 
 export type PlannerMode = "task" | "habit" | null;
 
@@ -14,6 +15,7 @@ export type TaskDraftInput = {
   dueAt: string;
   reminderOffsets: TaskReminderOffset[];
   location?: TaskLocation;
+  ifThenPlan?: IfThenPlan;
 };
 
 export type HabitDraftInput = {
@@ -21,6 +23,7 @@ export type HabitDraftInput = {
   detail: string;
   frequency: HabitFrequency;
   reminderTimes: string[];
+  ifThenPlan?: IfThenPlan;
 };
 
 type Props = {
@@ -44,6 +47,8 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
   const [reminderTimes, setReminderTimes] = useState<Date[]>([new Date(Date.now() + 60 * 60 * 1000)]);
   const [message, setMessage] = useState("");
   const [taskLocation, setTaskLocation] = useState<TaskLocation | undefined>();
+  const [ifThenCondition, setIfThenCondition] = useState("");
+  const [ifThenAction, setIfThenAction] = useState("");
   const t = (ar: string, en: string) => isArabic ? ar : en;
 
   useEffect(() => {
@@ -56,6 +61,8 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
     setReminderTimes([new Date(Date.now() + 60 * 60 * 1000)]);
     setMessage("");
     setTaskLocation(undefined);
+    setIfThenCondition("");
+    setIfThenAction("");
   }, [mode]);
 
   const toggleOffset = (offset: TaskReminderOffset) => {
@@ -84,16 +91,21 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
       setMessage(t("اكتب عنوانًا واضحًا من حرفين على الأقل.", "Enter a title of at least two characters."));
       return;
     }
+    if ((ifThenCondition.trim() || ifThenAction.trim()) && (!ifThenCondition.trim() || !ifThenAction.trim())) {
+      setMessage(t("أكمل العائق والإجراء البديل، أو اترك الحقلين فارغين.", "Complete both the obstacle and alternative action, or leave both blank."));
+      return;
+    }
+    const ifThenPlan = ifThenCondition.trim() && ifThenAction.trim() ? { ifCondition: ifThenCondition.trim(), thenAction: ifThenAction.trim() } : undefined;
     if (mode === "task") {
       if (dueAt.getTime() <= Date.now()) {
         setMessage(t("اختر موعدًا مستقبليًا للمهمة.", "Choose a future due time."));
         return;
       }
-      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium), location: taskLocation });
+      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium), location: taskLocation, ifThenPlan });
       onClose();
       return;
     }
-    onCreateHabit({ title: title.trim(), detail: detail.trim(), frequency, reminderTimes: reminderTimes.map((time) => time.toISOString()) });
+    onCreateHabit({ title: title.trim(), detail: detail.trim(), frequency, reminderTimes: reminderTimes.map((time) => time.toISOString()), ifThenPlan });
     onClose();
   };
 
@@ -111,6 +123,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <TextInput value={title} onChangeText={setTitle} maxLength={120} placeholder={t("عنوان واضح", "Clear title")} placeholderTextColor={colors.muted} style={styles.input} textAlign={isArabic ? "right" : "left"} />
           <TextInput value={detail} onChangeText={setDetail} maxLength={500} multiline placeholder={t("تفاصيل اختيارية تساعدك على التنفيذ", "Optional details that make it actionable")} placeholderTextColor={colors.muted} style={[styles.input, styles.details]} textAlign={isArabic ? "right" : "left"} textAlignVertical="top" />
+          <View style={styles.ifThenCard}><View style={styles.ifThenHead}><MaterialIcons name="shield" size={17} color={colors.warning} /><View style={{ flex: 1 }}><Text style={styles.ifThenTitle}>{t("خطة الطوارئ البديلة", "If-Then fallback plan")}</Text><Text style={styles.ifThenSubtitle}>{t("اختيارية: اجعل العودة أسهل إذا ظهر عائق.", "Optional: make recovery easier when an obstacle appears.")}</Text></View></View><TextInput value={ifThenCondition} onChangeText={setIfThenCondition} maxLength={180} placeholder={t("إذا / العائق المحتمل: لو شعرت بالإرهاق…", "If / likely obstacle: If I feel tired…")} placeholderTextColor={colors.muted} style={styles.ifThenInput} textAlign={isArabic ? "right" : "left"} /><TextInput value={ifThenAction} onChangeText={setIfThenAction} maxLength={220} placeholder={t("فإن / الإجراء البديل: سأكتفي بـ 5 دقائق…", "Then / alternative: I will do just 5 minutes…")} placeholderTextColor={colors.muted} style={styles.ifThenInput} textAlign={isArabic ? "right" : "left"} /></View>
           {isTask ? <>
             <SectionLabel text={t("موعد المهمة", "Task due time")} />
             <NativeDateTimePicker label={t("التاريخ", "Date")} value={dueAt} mode="date" onChange={setDueAt} minimumDate={new Date()} isArabic={isArabic} />
@@ -149,6 +162,7 @@ const styles = StyleSheet.create({
   sectionLabel: { color: colors.ink, fontSize: 11, fontWeight: "900", marginTop: 4, textAlign: "right" }, labelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 }, limit: { color: colors.cyan, fontSize: 10, fontWeight: "900" },
   optionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7 }, choice: { minHeight: 34, paddingHorizontal: 9, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)", borderRadius: 9 }, choiceSelected: { backgroundColor: "rgba(56,216,255,0.12)", borderColor: "rgba(56,216,255,0.65)" }, choiceText: { color: colors.muted, fontSize: 9, fontWeight: "800" },
   hint: { flexDirection: "row", alignItems: "center", gap: 6, padding: 9, backgroundColor: "rgba(255,195,107,0.08)", borderRadius: 10, borderWidth: 1, borderColor: "rgba(255,195,107,0.22)" }, hintText: { color: colors.warning, flex: 1, fontSize: 9, lineHeight: 14 },
+  ifThenCard: { gap: 8, padding: 10, borderRadius: 13, backgroundColor: "rgba(255,195,107,0.07)", borderWidth: 1, borderColor: "rgba(255,195,107,0.24)" }, ifThenHead: { flexDirection: "row", alignItems: "center", gap: 7 }, ifThenTitle: { color: colors.warning, fontSize: 10, fontWeight: "900", textAlign: "right" }, ifThenSubtitle: { color: colors.muted, fontSize: 9, marginTop: 2, textAlign: "right" }, ifThenInput: { minHeight: 40, color: colors.ink, borderWidth: 1, borderColor: "rgba(255,195,107,0.22)", borderRadius: 10, paddingHorizontal: 10, backgroundColor: colors.canvas, fontSize: 10 },
   timeRow: { flexDirection: "row", alignItems: "center", gap: 7 }, remove: { width: 38, height: 38, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,122,118,0.09)" },
   addTime: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 11, borderWidth: 1, borderColor: "rgba(56,216,255,0.32)", backgroundColor: "rgba(56,216,255,0.07)" }, addTimeText: { fontWeight: "900", fontSize: 10 },
   message: { color: colors.warning, backgroundColor: "rgba(255,195,107,0.08)", borderRadius: 9, padding: 9, fontSize: 10, lineHeight: 14, textAlign: "right" },

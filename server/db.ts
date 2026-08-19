@@ -1,6 +1,6 @@
 import { and, count, desc, eq, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { adminAuditLogs, featureUsageEvents, feedbackSubmissions, inAppAdvertisements, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, subscriptionRequests, supportLinks, userBadges, userGamification, weeklyAnalyticsSnapshots, weeklyReports, type AdminAuditLog, type InAppAdvertisement, type InsertAdminAuditLog, type InsertInAppAdvertisement, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
+import { adminAuditLogs, featureUsageEvents, feedbackSubmissions, habits, inAppAdvertisements, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, subscriptionRequests, supportLinks, tasks, userBadges, userGamification, weeklyAnalyticsSnapshots, weeklyReports, type AdminAuditLog, type InAppAdvertisement, type InsertAdminAuditLog, type InsertInAppAdvertisement, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -406,4 +406,32 @@ export async function getGamification(email: string) {
   const [state] = await database.select().from(userGamification).where(eq(userGamification.email, email.toLowerCase())).limit(1);
   const badges = await database.select().from(userBadges).where(eq(userBadges.email, email.toLowerCase()));
   return { xpPoints: state?.xpPoints ?? 0, level: state?.level ?? 1, completedTasks: state?.completedTasks ?? 0, habitDays: state?.habitDays ?? 0, financeDays: state?.financeDays ?? 0, badges: badges.map((item) => item.badge) };
+}
+
+type BehavioralTaskInput = { id: string; title: string; detail: string; energy: "high" | "medium" | "low"; priority: "high" | "medium"; done: boolean; reschedules: number; scheduledAt?: string; ifThenPlan?: { ifCondition: string; thenAction: string }; energyImpact?: "recharge" | "balanced" | "drain"; isMicroGoal?: boolean };
+type BehavioralHabitInput = { id: string; title: string; detail: string; frequency: "daily" | "weekly" | "monthly" | "yearly"; reminderTimes: string[]; streak: number; ifThenPlan?: { ifCondition: string; thenAction: string }; isMicroGoal?: boolean };
+
+export async function upsertBehavioralState(input: { email: string; tasks: BehavioralTaskInput[]; habits: BehavioralHabitInput[] }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for behavioral state");
+  const email = input.email.toLowerCase();
+  for (const task of input.tasks) {
+    const values = { id: task.id, email, title: task.title, detail: task.detail || null, energy: task.energy, priority: task.priority, done: task.done, reschedules: task.reschedules, scheduledAt: task.scheduledAt ? new Date(task.scheduledAt) : null, ifThenPlan: task.ifThenPlan ? JSON.stringify(task.ifThenPlan) : null, energyImpact: task.energyImpact ?? null, isMicroGoal: Boolean(task.isMicroGoal) };
+    await database.insert(tasks).values(values).onDuplicateKeyUpdate({ set: { ...values, updatedAt: new Date() } });
+  }
+  for (const habit of input.habits) {
+    const values = { id: habit.id, email, title: habit.title, detail: habit.detail || null, frequency: habit.frequency, reminderTimes: JSON.stringify(habit.reminderTimes), streak: habit.streak, ifThenPlan: habit.ifThenPlan ? JSON.stringify(habit.ifThenPlan) : null, isMicroGoal: Boolean(habit.isMicroGoal) };
+    await database.insert(habits).values(values).onDuplicateKeyUpdate({ set: { ...values, updatedAt: new Date() } });
+  }
+}
+
+export async function getBehavioralState(email: string) {
+  const database = await getDb();
+  if (!database) return { tasks: [], habits: [] };
+  const normalized = email.toLowerCase();
+  const [storedTasks, storedHabits] = await Promise.all([
+    database.select().from(tasks).where(eq(tasks.email, normalized)).orderBy(desc(tasks.updatedAt)),
+    database.select().from(habits).where(eq(habits.email, normalized)).orderBy(desc(habits.updatedAt)),
+  ]);
+  return { tasks: storedTasks, habits: storedHabits };
 }

@@ -130,3 +130,8 @@
 - [x] Generate the Friday 9 PM weekly retrospective on the server even while the application is closed, then send a user push notification.
 - [x] Add opt-in task location mapping and native geofence reminders with safe background permission handling.
 - [x] Add XP, levels, achievement badges, level-up feedback, and dashboard progress tied to core actions.
+- [x] Add zero-guilt recovery detection with flexible reset and 50% micro-goal recommendations after missed commitments.
+- [x] Add optional If-Then contingency plans to task and habit planning, rescheduling, and reminders.
+- [x] Build the distraction-free Tunnel Vision focus mode with one-task progression, completion, and defer-to-tomorrow actions.
+- [x] Add an evening brain-dump closure ritual with an adjustable default 11:00 PM reminder and next-day task creation.
+- [x] Add post-task energy-impact feedback and weekly recharge-versus-drain insights.

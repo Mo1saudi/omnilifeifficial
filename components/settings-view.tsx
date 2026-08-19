@@ -21,10 +21,15 @@ type SettingsViewProps = {
   isArabic: boolean;
   hapticsEnabled: boolean;
   dailyBriefingEnabled: boolean;
+  eveningClosureEnabled: boolean;
+  eveningClosureAt: Date;
   t: (ar: string, en: string) => string;
   onToggleLanguage: () => void;
   onToggleHaptics: (value: boolean) => void;
   onToggleDailyBriefing: (value: boolean) => void;
+  onToggleEveningClosure: (value: boolean) => void;
+  onChangeEveningClosureAt: (value: Date) => void;
+  onOpenEveningClosure: () => void;
   onOpenNotifications: () => void;
   onOpenAdminDashboard: () => void;
   isAuthenticated: boolean;
@@ -51,7 +56,7 @@ type SettingsViewProps = {
 
 const colors = { canvas: "#07111F", card: "#101F33", cyan: "#38D8FF", emerald: "#4FE1A8", warning: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9", border: "#1C3B56" };
 
-export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onOpenNotifications, onOpenAdminDashboard, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign, inAppAds, inAppAdsBusy, onCreateInAppAd, onSetInAppAdActive }: SettingsViewProps) {
+export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, eveningClosureEnabled, eveningClosureAt, t, onToggleLanguage, onToggleHaptics, onToggleDailyBriefing, onToggleEveningClosure, onChangeEveningClosureAt, onOpenEveningClosure, onOpenNotifications, onOpenAdminDashboard, isAuthenticated, isAdmin, adminEmail, onSignIn, adminSummary, onLogout, adminBusy, adminTasks, adminHabits, auditEntries, onAdminTaskAction, onAdminHabitAction, onAdminBulkAction, campaigns, campaignBusy, onCreateCampaign, inAppAds, inAppAdsBusy, onCreateInAppAd, onSetInAppAdActive }: SettingsViewProps) {
   return <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
     <View style={styles.hero}><View style={styles.heroIcon}><MaterialIcons name="settings" size={23} color={colors.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.title}>{t("إعدادات OMNI LIFE", "OMNI LIFE settings")}</Text><Text style={styles.subtitle}>{t("خصص الإيقاع والتنبيهات وتجربة OMNI LIFE.", "Personalize your rhythm, alerts, and OMNI LIFE experience.")}</Text></View></View>
 
@@ -61,6 +66,7 @@ export function SettingsView({ isArabic, hapticsEnabled, dailyBriefingEnabled, t
 
     <SectionTitle label={t("التنبيهات", "Notifications")} />
     <SettingsRow icon="notifications-active" title={t("ملخص اليوم", "Daily briefing")} description={t("ملخص أولوياتك في بداية اليوم.", "A summary of your priorities at the start of the day.")} action={<Switch value={dailyBriefingEnabled} onValueChange={onToggleDailyBriefing} trackColor={{ false: colors.border, true: "#1F6B80" }} thumbColor={dailyBriefingEnabled ? colors.cyan : colors.muted} />} />
+    <View style={styles.closureCard}><View style={styles.closureHead}><View style={[styles.rowIcon, { backgroundColor: "rgba(181,156,255,0.12)" }]}><MaterialIcons name="nights-stay" size={19} color="#B59CFF" /></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>{t("تفريغ الذهن وإغلاق اليوم", "Evening brain dump")}</Text><Text style={styles.rowDescription}>{t("ذكّرني بتفريغ 3 أفكار وتحويلها لمهام الغد دون ضغط.", "A gentle prompt to empty three thoughts into tomorrow’s tasks.")}</Text></View><Switch value={eveningClosureEnabled} onValueChange={onToggleEveningClosure} trackColor={{ false: colors.border, true: "#5A4F91" }} thumbColor={eveningClosureEnabled ? "#B59CFF" : colors.muted} /></View>{eveningClosureEnabled ? <><NativeDateTimePicker label={t("موعد الجلسة", "Ritual time")} value={eveningClosureAt} mode="time" onChange={onChangeEveningClosureAt} isArabic={isArabic} /><Pressable onPress={onOpenEveningClosure} style={({ pressed }) => [styles.openClosure, pressed && styles.pressed]}><MaterialIcons name="edit-note" size={17} color="#07111F" /><Text style={styles.openClosureText}>{t("فتح جلسة تفريغ الذهن الآن", "Open the ritual now")}</Text></Pressable></> : null}</View>
     <SettingsRow icon="tune" title={t("إدارة التنبيهات", "Manage alerts")} description={t("إذن الإشعارات والتجارب الفورية والمجدولة.", "Permissions plus instant and scheduled notification tests.")} action={<Pressable onPress={onOpenNotifications} style={({ pressed }) => [styles.openButton, pressed && styles.pressed]}><MaterialIcons name="arrow-back" size={17} color={colors.cyan} /></Pressable>} />
 
     <SectionTitle label={t("تحكم التطبيق", "App control")} />
@@ -127,6 +133,7 @@ const styles = StyleSheet.create({
   languageButton: { width: 38, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.12)", borderWidth: 1, borderColor: "rgba(56,216,255,0.42)" },
   languageText: { color: colors.cyan, fontSize: 11, fontWeight: "900" },
   openButton: { width: 38, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(56,216,255,0.12)", borderWidth: 1, borderColor: "rgba(56,216,255,0.42)" },
+  closureCard: { padding: 12, gap: 10, borderRadius: 16, backgroundColor: "rgba(181,156,255,0.08)", borderWidth: 1, borderColor: "rgba(181,156,255,0.28)" }, closureHead: { minHeight: 45, flexDirection: "row", alignItems: "center", gap: 10 }, openClosure: { minHeight: 40, borderRadius: 11, backgroundColor: "#B59CFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }, openClosureText: { color: "#07111F", fontSize: 10, fontWeight: "900" },
   adminCard: { padding: 13, borderRadius: 17, backgroundColor: "#102A31", borderWidth: 1, borderColor: "rgba(79,225,168,0.38)", gap: 11 },
   adminHead: { flexDirection: "row", alignItems: "center", gap: 9 },
   adminIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: "rgba(79,225,168,0.13)", alignItems: "center", justifyContent: "center" },

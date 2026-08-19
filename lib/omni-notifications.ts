@@ -106,6 +106,30 @@ export async function scheduleHighPriorityNotification(input: OmniNotificationIn
   });
 }
 
+/** Schedules the user-selected evening closure ritual; a previous schedule is safely replaced. */
+export async function scheduleEveningBrainDumpReminder(isArabic: boolean, at: Date, previousId?: string | null) {
+  const permission = await requestOmniNotificationPermissions();
+  if (permission !== "granted") return null;
+  if (previousId) await Notifications.cancelScheduledNotificationAsync(previousId).catch(() => undefined);
+  return Notifications.scheduleNotificationAsync({
+    content: notificationContent({
+      title: isArabic ? "وقت إغلاق اليوم" : "Time to close the day",
+      body: isArabic ? "اكتب ما يشغل بالك للغد، ثم اترك يومك ينتهي بهدوء." : "Write down what is on your mind for tomorrow, then let the day end calmly.",
+      target: { kind: "dashboard", id: "evening-brain-dump" },
+    }),
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DAILY,
+      hour: at.getHours(),
+      minute: at.getMinutes(),
+      ...(Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {}),
+    },
+  });
+}
+
+export async function cancelEveningBrainDumpReminder(identifier?: string | null) {
+  if (identifier) await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
+}
+
 /** Schedules a habit reminder once, every day at the selected time, or every week on the selected weekday and time. */
 export async function scheduleHabitReminderNotification(input: OmniNotificationInput, scheduledAt: Date, repeat: HabitReminderRepeat) {
   const permission = await requestOmniNotificationPermissions();

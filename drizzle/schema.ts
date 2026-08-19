@@ -25,6 +25,42 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
+export const tasks = mysqlTable("tasks", {
+  id: varchar("id", { length: 128 }).primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  title: varchar("title", { length: 160 }).notNull(),
+  detail: text("detail"),
+  energy: mysqlEnum("energy", ["high", "medium", "low"]).default("medium").notNull(),
+  priority: mysqlEnum("priority", ["high", "medium"]).default("medium").notNull(),
+  done: boolean("done").default(false).notNull(),
+  reschedules: int("reschedules").default(0).notNull(),
+  scheduledAt: timestamp("scheduledAt"),
+  ifThenPlan: text("ifThenPlan"),
+  energyImpact: mysqlEnum("energyImpact", ["recharge", "balanced", "drain"]),
+  isMicroGoal: boolean("isMicroGoal").default(false).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [index("tasks_email_schedule_idx").on(table.email, table.scheduledAt)]);
+
+export const habits = mysqlTable("habits", {
+  id: varchar("id", { length: 128 }).primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  title: varchar("title", { length: 160 }).notNull(),
+  detail: text("detail"),
+  frequency: mysqlEnum("frequency", ["daily", "weekly", "monthly", "yearly"]).default("daily").notNull(),
+  reminderTimes: text("reminderTimes").notNull(),
+  streak: int("streak").default(0).notNull(),
+  ifThenPlan: text("ifThenPlan"),
+  isMicroGoal: boolean("isMicroGoal").default(false).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [index("habits_email_updated_idx").on(table.email, table.updatedAt)]);
+
+export type Task = typeof tasks.$inferSelect;
+export type InsertTask = typeof tasks.$inferInsert;
+export type Habit = typeof habits.$inferSelect;
+export type InsertHabit = typeof habits.$inferInsert;
+
 export const adminAuditLogs = mysqlTable("admin_audit_logs", {
   id: int("id").autoincrement().primaryKey(),
   actorUserId: int("actorUserId").notNull(),
