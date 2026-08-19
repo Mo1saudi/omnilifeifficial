@@ -158,4 +158,4 @@
 - [ ] Configure stable and preview EAS Update channels and prepare a safe compatible-update delivery workflow.
 - [ ] Configure a guarded fully automated preview-to-production EAS Update workflow triggered by approved repository changes.
 - [x] Add local preview and production EAS profiles plus guarded GitHub update workflow definitions.
-- [ ] Connect OMNI LIFE to a user-authorized GitHub repository for automated update publishing.
+- [x] Connect OMNI LIFE to a user-authorized GitHub repository for automated update publishing.
