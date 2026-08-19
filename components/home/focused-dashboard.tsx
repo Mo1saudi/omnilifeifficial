@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { HomeHabitsWidget } from "@/components/home/home-habits-widget";
 import { HomeTasksWidget } from "@/components/home/home-tasks-widget";
 import { getDailyEncouragement, type DailyEnergyLevel, type DailyMood } from "@/lib/daily-home-guidance";
+import { XP_PER_LEVEL, type GamificationState } from "@/lib/gamification";
 
 type Task = {
   id: string;
@@ -44,15 +45,17 @@ type Props = {
   dailyMood: DailyMood;
   onDailyEnergyChange: (value: DailyEnergyLevel) => void;
   onDailyMoodChange: (value: DailyMood) => void;
+  gamification: GamificationState;
 };
 
 const colors = { obsidian: "#070C1B", glass: "#0F172A", cyan: "#38D8FF", emerald: "#4FE1A8", amber: "#FFC36B", purple: "#B59CFF", ink: "#F2F7FC", muted: "#91A4B9" };
 
-export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completedHabitIds, onSync, onQuickAddTask, onToggleTask, onBreakFriction, onCompleteHabit, onOpenTasks, onOpenHabits, onOpenFinance, onOpenIdeas, onOpenRelationships, onOpenAdvisor, onOpenCommunity, onOpenNotifications, onOpenSettings, isAdmin, onOpenAppControl, dailyEnergy, dailyMood, onDailyEnergyChange, onDailyMoodChange }: Props) {
+export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completedHabitIds, onSync, onQuickAddTask, onToggleTask, onBreakFriction, onCompleteHabit, onOpenTasks, onOpenHabits, onOpenFinance, onOpenIdeas, onOpenRelationships, onOpenAdvisor, onOpenCommunity, onOpenNotifications, onOpenSettings, isAdmin, onOpenAppControl, dailyEnergy, dailyMood, onDailyEnergyChange, onDailyMoodChange, gamification }: Props) {
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const pending = tasks.filter((task) => !task.done).length;
   const encouragement = getDailyEncouragement();
   const today = new Date().toLocaleDateString(isArabic ? "ar-EG" : "en-US", { weekday: "long", day: "numeric", month: "long" });
+  const levelProgress = (gamification.xp % XP_PER_LEVEL) / XP_PER_LEVEL;
 
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -87,6 +90,13 @@ export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completed
         <View style={styles.dailyQuoteHead}><View style={styles.dailyQuoteIcon}><MaterialIcons name="auto-awesome" size={20} color={colors.amber} /></View><Text style={styles.dailyQuoteLabel}>{t("حكمة اليوم", "Today’s encouragement")}</Text><View style={{ flex: 1 }} /><Text style={styles.dailyQuoteDate}>{today}</Text></View>
         <Text style={styles.dailyQuoteText}>{encouragement}</Text>
         <Text style={styles.dailyQuoteFooter}>{t("خذ منها خطوة صغيرة الآن.", "Turn it into one small action now.")}</Text>
+      </View>
+
+      <View style={styles.gamificationCard}>
+        <View style={styles.gamificationHead}><View style={styles.gamificationIcon}><MaterialIcons name="military-tech" size={20} color={colors.amber} /></View><View style={{ flex: 1 }}><Text style={styles.gamificationTitle}>{t("رحلة الإنجاز", "Achievement journey")}</Text><Text style={styles.gamificationHint}>{t(`${gamification.badges.length} أوسمة مفتوحة`, `${gamification.badges.length} badges unlocked`)}</Text></View><Text style={styles.levelText}>{t(`المستوى ${gamification.level}`, `Level ${gamification.level}`)}</Text></View>
+        <View style={styles.xpProgressTrack}><View style={[styles.xpProgressFill, { width: `${Math.max(2, Math.round(levelProgress * 100))}%` }]} /></View>
+        <Text style={styles.xpProgressText}>{t(`${gamification.xp % XP_PER_LEVEL} / ${XP_PER_LEVEL} نقطة للمستوى التالي`, `${gamification.xp % XP_PER_LEVEL} / ${XP_PER_LEVEL} XP to the next level`)}</Text>
+        {gamification.badges.length ? <View style={styles.badgeRow}>{gamification.badges.map((badge) => <View key={badge} style={styles.badgeChip}><MaterialIcons name="workspace-premium" size={13} color={colors.amber} /><Text style={styles.badgeText}>{badge}</Text></View>)}</View> : null}
       </View>
 
       <View style={styles.checkInCard}>
@@ -155,6 +165,18 @@ const styles = StyleSheet.create({
   dailyQuoteDate: { color: colors.muted, fontSize: 8, fontWeight: "700" },
   dailyQuoteText: { color: colors.ink, fontSize: 17, lineHeight: 26, fontWeight: "900", textAlign: "right" },
   dailyQuoteFooter: { color: "#D8E6F2", fontSize: 10, fontWeight: "700", textAlign: "right" },
+  gamificationCard: { borderRadius: 18, padding: 13, gap: 8, backgroundColor: "rgba(255,195,107,0.08)", borderWidth: 1, borderColor: "rgba(255,195,107,0.34)" },
+  gamificationHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  gamificationIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,195,107,0.14)" },
+  gamificationTitle: { color: colors.ink, fontSize: 12, fontWeight: "900", textAlign: "right" },
+  gamificationHint: { color: colors.muted, fontSize: 9, fontWeight: "700", marginTop: 2, textAlign: "right" },
+  levelText: { color: colors.amber, fontSize: 11, fontWeight: "900" },
+  xpProgressTrack: { height: 7, borderRadius: 6, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.10)" },
+  xpProgressFill: { height: "100%", borderRadius: 6, backgroundColor: colors.amber },
+  xpProgressText: { color: colors.amber, fontSize: 9, fontWeight: "800", textAlign: "right" },
+  badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
+  badgeChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 7, paddingVertical: 5, borderRadius: 8, backgroundColor: "rgba(255,195,107,0.12)" },
+  badgeText: { color: colors.ink, fontSize: 8, fontWeight: "800" },
   checkInCard: { borderRadius: 18, padding: 13, gap: 7, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(181,156,255,0.28)" },
   checkInHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   checkInTitle: { color: colors.ink, fontSize: 12, fontWeight: "900", textAlign: "right" },

@@ -197,3 +197,41 @@ export const subscriptionRequests = mysqlTable("subscription_requests", {
 ]);
 
 export type SubscriptionRequest = typeof subscriptionRequests.$inferSelect;
+
+export const weeklyAnalyticsSnapshots = mysqlTable("weekly_analytics_snapshots", {
+  id: int("id").autoincrement().primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  persona: mysqlEnum("persona", ["gentle", "strict"]).default("gentle").notNull(),
+  payload: text("payload").notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [uniqueIndex("weekly_analytics_snapshot_email_unique").on(table.email)]);
+
+export const weeklyReports = mysqlTable("weekly_reports", {
+  id: int("id").autoincrement().primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  weekStart: timestamp("weekStart").notNull(),
+  weekEnd: timestamp("weekEnd").notNull(),
+  persona: mysqlEnum("persona", ["gentle", "strict"]).notNull(),
+  score: int("score").notNull(),
+  summary: text("summary").notNull(),
+  metrics: text("metrics").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => [index("weekly_reports_email_created_idx").on(table.email, table.createdAt)]);
+
+export const userGamification = mysqlTable("user_gamification", {
+  id: int("id").autoincrement().primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  xpPoints: int("xpPoints").default(0).notNull(),
+  level: int("level").default(1).notNull(),
+  completedTasks: int("completedTasks").default(0).notNull(),
+  habitDays: int("habitDays").default(0).notNull(),
+  financeDays: int("financeDays").default(0).notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [uniqueIndex("user_gamification_email_unique").on(table.email)]);
+
+export const userBadges = mysqlTable("user_badges", {
+  id: int("id").autoincrement().primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  badge: varchar("badge", { length: 120 }).notNull(),
+  earnedAt: timestamp("earnedAt").defaultNow().notNull(),
+}, (table) => [uniqueIndex("user_badges_email_badge_unique").on(table.email, table.badge)]);

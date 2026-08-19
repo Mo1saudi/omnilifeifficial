@@ -31,6 +31,7 @@ import { SubscriptionPaywall } from "@/components/premium/subscription-paywall";
 import { ManualAccessGate } from "@/components/manual-access-gate";
 import { NotificationControlPanel } from "@/components/notification-control-panel";
 import { OmniNotificationRoutingBridge } from "@/components/omni-notification-routing-bridge";
+import { VoiceCaptureButton } from "@/components/voice-capture-button";
 import { SettingsView } from "@/components/settings-view";
 import type { AdminBulkAction, AdminHabitAction, AdminTaskAction } from "@/components/settings-view";
 import { useAuth } from "@/hooks/use-auth";
@@ -48,14 +49,17 @@ import { scanRecentBankSms } from "@/lib/bank-sms-tracker";
 import { getBankSmsCategoryLabel } from "@/lib/bank-sms-parser";
 import { assessOverspending, DEFAULT_DAILY_SPENDING_LIMIT_EGP } from "@/lib/overspending-rules";
 import { buildMonthlyCategoryReport } from "@/lib/finance-category-report";
+import { buildWeeklyReport, type WeeklyPersona } from "@/lib/weekly-analytics";
+import { awardGamification, XP_PER_LEVEL, type GamificationAction, type GamificationState } from "@/lib/gamification";
 import { buildCategoryBudgetAlertKey, buildCategoryBudgetStatuses } from "@/lib/finance-category-budgets";
+import { captureCurrentTaskLocation, registerTaskGeofences, type TaskLocation } from "@/lib/task-geofencing";
 import { canAccessPremiumFeature, hasPremiumAccess } from "@/lib/subscription-guard";
 import { habitDailyTarget, scheduleHabitReminderTimes, scheduleTaskReminderOffsets, TASK_REMINDER_OPTIONS, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
 import { startOAuthLogin } from "@/constants/oauth";
 import { trpc } from "@/lib/trpc";
 
-type Screen = "dashboard" | "tasks" | "habits" | "finance" | "ideas" | "relationships" | "advisor" | "community" | "settings" | "notifications" | "admin";
+type Screen = "dashboard" | "tasks" | "habits" | "finance" | "ideas" | "relationships" | "advisor" | "community" | "settings" | "notifications" | "admin" | "weeklyReport";
 type Energy = "high" | "medium" | "low";
 type ComposerType = "task" | "habit" | "idea" | "contact" | "expense" | "category" | null;
 
@@ -70,6 +74,7 @@ type Task = {
   scheduledAt?: string;
   reminderOffsets?: TaskReminderOffset[];
   reminderNotificationIds?: string[];
+  location?: TaskLocation;
   steps?: { id: string; title: string; done: boolean }[];
 };
 
@@ -81,6 +86,7 @@ type ChatMessage = { id: string; from: "ai" | "user"; text: string };
 
 const CATEGORY_BUDGETS_STORAGE_KEY = "omni-life:category-budgets:v1";
 const CATEGORY_BUDGET_ALERTS_STORAGE_KEY = "omni-life:category-budget-alerts:v1";
+const GAMIFICATION_STORAGE_KEY = "omni-life:gamification:v1";
 
 const palette = {
   canvas: "#07111F",
@@ -235,6 +241,9 @@ export function OmniLifeCenter() {
   const [chat, setChat] = useState<ChatMessage[]>([
     { id: "a1", from: "ai", text: "مرحبًا بك في Omni Life Center. أستطيع مساعدتك في كسر التسويف، تنظيم الطاقة، أو مراجعة توازن يومك." },
   ]);
+  const [weeklyPersona, setWeeklyPersona] = useState<WeeklyPersona>("gentle");
+  const [gamification, setGamification] = useState<GamificationState>({ xp: 0, level: 1, badges: [], completedTasks: 0, habitDays: 0, financeDays: 0 });
+  const [gamificationHydrated, setGamificationHydrated] = useState(false);
 
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const unreadCount = notifications.filter((item) => !item.read).length;
@@ -251,6 +260,12 @@ export function OmniLifeCenter() {
   const setInAppAdActiveMutation = trpc.admin.advertisements.setActive.useMutation({ onSuccess: () => { void inAppAdsQuery.refetch(); void auditQuery.refetch(); } });
   const entitlementQuery = trpc.subscriptions.entitlement.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
   const productivityCoachMutation = trpc.productivityCoach.advise.useMutation();
+  const voiceQuickCaptureMutation = trpc.voiceQuickCapture.process.useMutation();
+  const weeklySnapshotMutation = trpc.weeklyRetrospective.syncSnapshot.useMutation();
+  const weeklyReportQuery = trpc.weeklyRetrospective.latest.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
+  const weeklyScheduleMutation = trpc.weeklyRetrospective.enableFridaySchedule.useMutation();
+  const gamificationQuery = trpc.gamification.current.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
+  const saveGamificationMutation = trpc.gamification.save.useMutation();
   const hasPlanningPremium = isAdmin || hasPremiumAccess(entitlementQuery.data);
   const prioritizedHomeTasks = useMemo(() => prioritizeTasksForToday(tasks, dailyEnergy, dailyMood), [dailyEnergy, dailyMood, tasks]);
   const completedHabitIds = useMemo(() => habits.filter((habit) => (habitCompletionCounts[habit.id] ?? 0) >= habitDailyTarget(habit.reminderTimes, hasPlanningPremium)).map((habit) => habit.id), [habitCompletionCounts, habits, hasPlanningPremium]);
@@ -261,6 +276,7 @@ export function OmniLifeCenter() {
   }, [subs]);
   const monthlyCategoryReport = useMemo(() => buildMonthlyCategoryReport(subs.filter((entry) => entry.kind === "daily_expense"), new Date()), [subs]);
   const categoryBudgetStatuses = useMemo(() => buildCategoryBudgetStatuses(monthlyCategoryReport, categoryBudgets), [categoryBudgets, monthlyCategoryReport]);
+  const weeklyPreview = useMemo(() => buildWeeklyReport({ completedTasks: completedTaskCount, delayedTasks: tasks.filter((task) => !task.done && task.reschedules > 0).length, habitsCompleted: completedHabitIds.length, habitsPlanned: habits.length, expensesEgp: dailyExpenseEgp, budgetOverages: categoryBudgetStatuses.filter((status) => status.exceeded).length, xpEarned: gamification.xp }, weeklyPersona), [categoryBudgetStatuses, completedHabitIds.length, completedTaskCount, dailyExpenseEgp, gamification.xp, habits.length, tasks, weeklyPersona]);
   const editingRecurringDraft = useMemo<RecurringFinanceDraft | null>(() => {
     const entry = editingRecurringEntryId ? subs.find((item) => item.id === editingRecurringEntryId) : undefined;
     if (!entry || entry.kind === "daily_expense") return null;
@@ -438,6 +454,39 @@ export function OmniLifeCenter() {
   }, [categoryBudgets]);
 
   useEffect(() => {
+    void AsyncStorage.getItem(GAMIFICATION_STORAGE_KEY).then((stored) => {
+      if (!stored) return;
+      try { setGamification(JSON.parse(stored) as GamificationState); } catch { /* Start with a safe gamification profile. */ }
+    }).finally(() => setGamificationHydrated(true));
+  }, []);
+
+  useEffect(() => {
+    if (gamificationHydrated) void AsyncStorage.setItem(GAMIFICATION_STORAGE_KEY, JSON.stringify(gamification));
+  }, [gamification, gamificationHydrated]);
+
+  useEffect(() => {
+    const remote = gamificationQuery.data;
+    if (!gamificationHydrated || !remote) return;
+    const remoteState: GamificationState = { xp: remote.xpPoints, level: remote.level, completedTasks: remote.completedTasks, habitDays: remote.habitDays, financeDays: remote.financeDays, badges: remote.badges };
+    setGamification((current) => remoteState.xp > current.xp ? remoteState : current);
+  }, [gamificationHydrated, gamificationQuery.data]);
+
+  useEffect(() => {
+    if (!gamificationHydrated || !manualReady || (!manualProfile && !isAuthenticated)) return;
+    void saveGamificationMutation.mutateAsync(gamification).catch(() => undefined);
+  }, [gamification, gamificationHydrated, isAuthenticated, manualProfile, manualReady, saveGamificationMutation]);
+
+  useEffect(() => {
+    if (!manualReady || (!manualProfile && !isAuthenticated)) return;
+    void weeklySnapshotMutation.mutateAsync({ persona: weeklyPersona, completedTasks: weeklyPreview.completedTasks, delayedTasks: weeklyPreview.delayedTasks, habitsCompleted: weeklyPreview.habitsCompleted, habitsPlanned: weeklyPreview.habitsPlanned, expensesEgp: weeklyPreview.expensesEgp, budgetOverages: weeklyPreview.budgetOverages, xpEarned: weeklyPreview.xpEarned }).catch(() => undefined);
+  }, [isAuthenticated, manualProfile, manualReady, weeklyPersona, weeklyPreview, weeklySnapshotMutation]);
+
+  useEffect(() => {
+    if (!isAdmin || weeklyScheduleMutation.isPending) return;
+    void weeklyScheduleMutation.mutateAsync().catch(() => undefined);
+  }, [isAdmin]);
+
+  useEffect(() => {
     const exceeded = categoryBudgetStatuses.filter((status) => status.exceeded);
     const fresh = exceeded.filter((status) => !budgetAlertKeys[buildCategoryBudgetAlertKey(new Date(), status.category)]);
     if (!fresh.length) return;
@@ -486,6 +535,15 @@ export function OmniLifeCenter() {
     setToast(t("أُضيفت المهمة إلى أولويات اليوم.", "Task added to today’s priorities."));
   };
 
+  const awardXp = (action: GamificationAction) => {
+    setGamification((current) => {
+      const next = awardGamification(current, action);
+      if (next.leveledUp) setToast(t(`🎉 وصلت إلى المستوى ${next.level}!`, `🎉 You reached level ${next.level}!`));
+      else if (next.newBadges.length) setToast(t(`🏅 حصلت على وسام ${next.newBadges[0]}`, `🏅 Badge unlocked: ${next.newBadges[0]}`));
+      return next;
+    });
+  };
+
   const triggerSync = () => {
     if (isSyncing) return;
     setIsSyncing(true);
@@ -505,7 +563,9 @@ export function OmniLifeCenter() {
 
   const toggleTask = (id: string) => {
     if (hapticsEnabled && Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const completingTask = tasks.find((task) => task.id === id && !task.done);
     setTasks((current) => current.map((task) => task.id === id ? { ...task, done: !task.done } : task));
+    if (completingTask) awardXp(completingTask.priority === "high" ? "high_priority_task" : "task");
     setToast(t("تم تحديث حالة المهمة.", "Task status updated."));
   };
 
@@ -527,18 +587,32 @@ export function OmniLifeCenter() {
     setHabitCompletionCounts((current) => ({ ...current, [id]: nextCount }));
     if (nextCount >= target) {
       setHabits((current) => current.map((item) => item.id === id ? { ...item, streak: item.streak + 1, emergency: false } : item));
+      awardXp("habit");
       setToast(t("رائع، اكتمل هدف العادة اليوم.", "Great work — today’s habit goal is complete."));
     } else setToast(t(`أحسنت، بقي ${target - nextCount} لإكمال هدف اليوم.`, `${target - nextCount} remaining to complete today’s goal.`));
   };
 
   const createPlannedTask = (input: TaskDraftInput) => {
     const id = `task-${Date.now()}`;
-    const task: Task = { id, title: input.title, detail: input.detail || t("مهمة مجدولة جديدة", "New scheduled task"), energy: "medium", priority: "medium", done: false, reschedules: 0, scheduledAt: input.dueAt, reminderOffsets: input.reminderOffsets };
+    const task: Task = { id, title: input.title, detail: input.detail || t("مهمة مجدولة جديدة", "New scheduled task"), energy: "medium", priority: "medium", done: false, reschedules: 0, scheduledAt: input.dueAt, reminderOffsets: input.reminderOffsets, location: input.location };
     setTasks((current) => [task, ...current]);
     setToast(t("تمت إضافة المهمة وجدولة تذكيراتها.", "Task and its reminders were scheduled."));
     void scheduleTaskReminderOffsets({ taskId: id, title: task.title, detail: task.detail, dueAt: new Date(input.dueAt), offsets: input.reminderOffsets }).then((scheduled) => {
       setTasks((current) => current.map((item) => item.id === id ? { ...item, reminderNotificationIds: scheduled.map((entry) => entry.identifier).filter((identifier): identifier is string => Boolean(identifier)) } : item));
     }).catch(() => setToast(t("أُضيفت المهمة، لكن تعذر جدولة بعض التذكيرات. تحقق من إذن الإشعارات.", "Task added, but some reminders could not be scheduled. Check notification permission.")));
+    if (task.location) Alert.alert(
+      t("تفعيل تذكير الوصول؟", "Enable arrival reminder?"),
+      t("سيطلب OMNI LIFE إذن الموقع بالخلفية لتذكيرك بهذه المهمة عند وصولك للمكان المحدد. يمكنك متابعة المهمة بدون تفعيل هذا الإذن.", "OMNI LIFE will request background location access to remind you when you arrive at this place. You can continue without enabling it."),
+      [
+        { text: t("لاحقًا", "Not now"), style: "cancel" },
+        { text: t("تفعيل التذكير", "Enable reminder"), onPress: () => { void registerTaskGeofences([...tasks, task]).then((result) => { if (!result.enabled) setToast(t("تم حفظ موقع المهمة، لكن يلزم السماح بالموقع بالخلفية لتفعيل تنبيه الوصول.", "Task location saved, but allow background location to enable arrival alerts.")); }); } },
+      ],
+    );
+  };
+
+  const captureTaskLocation = async () => {
+    const location = await captureCurrentTaskLocation(t("موقعي الحالي", "Current location"));
+    return location;
   };
 
   const createPlannedHabit = (input: HabitDraftInput) => {
@@ -728,6 +802,31 @@ export function OmniLifeCenter() {
     setToast(t("تم ضبط موعد المهمة بالتاريخ والوقت اللذين اخترتهما.", "The task is scheduled for your selected date and time."));
   };
 
+  const handleVoiceCapture = async (payload: { base64: string; mimeType: string }) => {
+    const result = await voiceQuickCaptureMutation.mutateAsync({ audioBase64: payload.base64, contentType: payload.mimeType as "audio/m4a" });
+    const id = `voice-${Date.now()}`;
+    if (result.intent.kind === "expense") {
+      const intent = result.intent as Extract<typeof result.intent, { kind: "expense" }>;
+      if (intent.amount <= 0) {
+        setToast(t("فهمت المصروف، لكن لم ألتقط مبلغًا واضحًا. أضفه يدويًا للتأكيد.", "The expense was understood, but no clear amount was detected. Add it manually to confirm."));
+        return;
+      }
+      setSubs((current) => [{ id, title: intent.title, amount: intent.amount, category: intent.category, wasteful: false, kind: "daily_expense", recordedAt: new Date().toISOString(), source: "manual", transactionDirection: "expense" }, ...current]);
+      awardXp("expense");
+      setToast(t("تم إضافة المصروف الصوتي بنجاح 💸", "Voice expense added successfully."));
+      return;
+    }
+    if (result.intent.kind === "task") {
+      const scheduledAt = "scheduledAt" in result.intent ? result.intent.scheduledAt : undefined;
+      setTasks((current) => [{ id, title: result.intent.title, detail: t("تمت إضافتها من إدخال صوتي سريع.", "Added from quick voice capture."), energy: "medium", priority: "medium", done: false, reschedules: 0, scheduledAt }, ...current]);
+      setToast(t("تمت إضافة المهمة الصوتية بنجاح ✅", "Voice task added successfully."));
+      return;
+    }
+    setIdeas((current) => [{ id, title: result.intent.title, detail: t("فكرة تم التقاطها صوتيًا.", "Idea captured by voice."), old: false, archived: false }, ...current]);
+    awardXp("idea");
+    setToast(t("تم حفظ الفكرة الصوتية بنجاح 💡", "Voice idea saved successfully."));
+  };
+
   const submitComposer = () => {
     const text = draft.trim();
     if (!text || !composer) {
@@ -749,7 +848,10 @@ export function OmniLifeCenter() {
       setPlannerMode(composer);
       return;
     }
-    if (composer === "idea") setIdeas((current) => [{ id, title: text, detail: t("فكرة جديدة في بنك الأفكار", "A new spark in your idea bank"), old: false, archived: false }, ...current]);
+    if (composer === "idea") {
+      setIdeas((current) => [{ id, title: text, detail: t("فكرة جديدة في بنك الأفكار", "A new spark in your idea bank"), old: false, archived: false }, ...current]);
+      awardXp("idea");
+    }
     if (composer === "contact") setContacts((current) => [{ id, name: text, phone: "+20 10 0000 0000", relation: t("علاقة جديدة", "New connection"), note: t("إضافة محلية جديدة", "New local contact"), }, ...current]);
     if (composer === "expense") {
       const amount = parsePositiveEgpAmount(expenseAmount);
@@ -758,6 +860,7 @@ export function OmniLifeCenter() {
         return;
       }
       setSubs((current) => [{ id, title: text, amount, category: t("مصروف يومي", "Daily expense"), wasteful: false, kind: "daily_expense", recordedAt: new Date().toISOString(), source: "manual", transactionDirection: "expense" }, ...current]);
+      awardXp("expense");
       setToast(t("تم تسجيل المصروف اليومي وإضافته إلى إجمالي اليوم.", "Daily expense recorded and added to today’s total."));
       setComposer(null);
       setDraft("");
@@ -818,6 +921,7 @@ export function OmniLifeCenter() {
       dailyMood={dailyMood}
       onDailyEnergyChange={setDailyEnergy}
       onDailyMoodChange={setDailyMood}
+      gamification={gamification}
     />
   );
 
@@ -832,6 +936,7 @@ export function OmniLifeCenter() {
     : screen === "relationships" ? <FinanceView t={t} tab="contacts" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => setScreen("ideas")} onOpenRelationships={() => undefined} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer("contact")} />
     : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => { void sendAdvice(); }} onPrompt={(prompt) => { void sendAdvice(prompt); }} isLoading={productivityCoachMutation.isPending} />
     : screen === "community" ? <CommunityView userName={manualProfile?.fullName ?? user?.name ?? "OMNI LIFE user"} email={manualProfile?.email ?? user?.email ?? ""} isArabic={isArabic} initialPlan={checkoutPlan} onToast={setToast} />
+    : screen === "weeklyReport" ? <WeeklyReportView t={t} report={weeklyReportQuery.data ?? null} preview={weeklyPreview} persona={weeklyPersona} onPersonaChange={setWeeklyPersona} loading={weeklyReportQuery.isLoading} />
     : screen === "admin" ? (isAdmin ? <AdminDashboardView isArabic={isArabic} onToast={setToast} /> : <View style={styles.emptyState}><Text style={styles.emptyTitle}>{t("هذه الصفحة مخصصة للمدير.", "This screen is restricted to the administrator.")}</Text></View>)
     : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} inAppAds={inAppAdsQuery.data ?? []} inAppAdsBusy={createInAppAdMutation.isPending || setInAppAdActiveMutation.isPending} onCreateInAppAd={(input) => { void handleCreateInAppAd(input); }} onSetInAppAdActive={(id, active) => { void handleSetInAppAdActive(id, active); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
@@ -879,11 +984,13 @@ export function OmniLifeCenter() {
             </View>
           </Pressable>
           <View style={styles.headerActions}>
+            <View style={gamificationStyles.xpPill}><Icon name="military-tech" size={15} color={palette.amber} /><Text style={gamificationStyles.xpText}>{`Lv.${gamification.level} · ${gamification.xp % XP_PER_LEVEL}/${XP_PER_LEVEL}`}</Text></View>
             <Pressable onPress={() => setIsArabic((value) => !value)} style={({ pressed }) => [styles.languageButton, pressed && styles.pressed]}><Text style={styles.languageText}>{isArabic ? "EN" : "ع"}</Text></Pressable>
             <Pressable onPress={() => setScreen("notifications")} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
               <Icon name="notifications-none" size={21} color={palette.ink} />
               {unreadCount > 0 ? <View style={styles.badge}><Text style={styles.badgeText}>{unreadCount}</Text></View> : null}
             </Pressable>
+            <Pressable onPress={() => setScreen("weeklyReport")} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}><Icon name="insights" size={21} color={palette.purple} /></Pressable>
           </View>
         </View>
 
@@ -891,6 +998,8 @@ export function OmniLifeCenter() {
           {content}
           {!entitlementQuery.isLoading && !hasPlanningPremium && (screen === "dashboard" || screen === "tasks" || screen === "habits" || screen === "finance") ? <InAppAdSlot placement={screen === "dashboard" ? "home" : screen} isArabic={isArabic} /> : null}
         </View>
+
+        {screen === "dashboard" ? <VoiceCaptureButton isArabic={isArabic} onCapture={handleVoiceCapture} /> : null}
 
         {screen !== "dashboard" ? <FixedBackControl isArabic={isArabic} showAboveTabs={screen !== "notifications"} label={t("رجوع", "Back")} onPress={() => setScreen("dashboard")} /> : null}
 
@@ -905,7 +1014,7 @@ export function OmniLifeCenter() {
         </View> : null}
 
         <SubscriptionPaywall visible={paywallVisible} isArabic={isArabic} onClose={() => setPaywallVisible(false)} onCheckout={(tier) => { setCheckoutPlan(tier); setPaywallVisible(false); setScreen("community"); }} />
-        <TaskHabitEditor mode={plannerMode} isArabic={isArabic} isPremium={hasPlanningPremium} onClose={() => setPlannerMode(null)} onCreateTask={createPlannedTask} onCreateHabit={createPlannedHabit} />
+        <TaskHabitEditor mode={plannerMode} isArabic={isArabic} isPremium={hasPlanningPremium} onClose={() => setPlannerMode(null)} onCreateTask={createPlannedTask} onCreateHabit={createPlannedHabit} onCaptureTaskLocation={captureTaskLocation} />
         <RecurringFinanceEditor visible={recurringFinanceEditorVisible} isArabic={isArabic} initialDraft={editingRecurringDraft} onClose={() => { setRecurringFinanceEditorVisible(false); setEditingRecurringEntryId(null); }} onSave={createRecurringFinance} />
         {toast ? <View style={styles.toast}><Icon name="check-circle" size={17} color={palette.emerald} /><Text style={styles.toastText}>{toast}</Text></View> : null}
 
@@ -942,6 +1051,13 @@ export function OmniLifeCenter() {
       </View>
     </ScreenContainer>
   );
+}
+
+function WeeklyReportView({ t, report, preview, persona, onPersonaChange, loading }: { t: (ar: string, en: string) => string; report: { score: number; summary: string; metrics: string; persona: "gentle" | "strict" } | null; preview: ReturnType<typeof buildWeeklyReport>; persona: WeeklyPersona; onPersonaChange: (persona: WeeklyPersona) => void; loading: boolean }) {
+  const metrics = report ? (() => { try { return JSON.parse(report.metrics) as ReturnType<typeof buildWeeklyReport>; } catch { return preview; } })() : preview;
+  const summary = report?.summary ?? preview.summary;
+  const score = report?.score ?? preview.score;
+  return <ScrollView contentContainerStyle={styles.listContent}><ScreenTitle title={t("مراجعتك الأسبوعية", "Weekly retrospective")} subtitle={t("ملخص هادئ وواضح لما أنجزته وما يحتاج انتباهك.", "A calm, clear summary of progress and what needs attention.")} /><View style={weeklyReportStyles.hero}><View><Text style={weeklyReportStyles.eyebrow}>{t("درجة الأسبوع", "Weekly score")}</Text><Text style={weeklyReportStyles.score}>{score}<Text style={weeklyReportStyles.scoreSuffix}>/100</Text></Text></View><View style={weeklyReportStyles.scoreRing}><Icon name="auto-awesome" size={25} color={palette.purple} /></View></View><View style={weeklyReportStyles.personaRow}>{(["gentle", "strict"] as const).map((item) => <Pressable key={item} onPress={() => onPersonaChange(item)} style={({ pressed }) => [weeklyReportStyles.persona, persona === item && weeklyReportStyles.personaActive, pressed && styles.pressed]}><Icon name={item === "gentle" ? "self-improvement" : "bolt"} size={16} color={persona === item ? palette.canvas : palette.purple} /><Text style={[weeklyReportStyles.personaText, persona === item && { color: palette.canvas }]}>{item === "gentle" ? t("مرشد رحيم", "Gentle coach") : t("مرشد صارم", "Strict coach")}</Text></Pressable>)}</View><View style={weeklyReportStyles.summary}><Icon name="psychology" size={21} color={palette.cyan} /><Text style={weeklyReportStyles.summaryText}>{loading ? t("جارٍ تحميل تقريرك…", "Loading your report…") : summary}</Text></View><View style={weeklyReportStyles.metricGrid}>{[["task-alt", t("المهام المنجزة", "Tasks done"), metrics.completedTasks], ["local-fire-department", t("الالتزام بالعادات", "Habit consistency"), `${metrics.habitRate}%`], ["account-balance-wallet", t("مصروفات الأسبوع", "Weekly spending"), t(`${Number(metrics.expensesEgp ?? 0).toLocaleString("ar-EG")} ج.م`, `${Number(metrics.expensesEgp ?? 0).toLocaleString("en-US")} EGP`)], ["star", t("نقاط الخبرة", "Total XP"), `${metrics.xpEarned}`]].map(([icon, label, value]) => <View key={String(label)} style={weeklyReportStyles.metric}><Icon name={String(icon)} size={18} color={palette.emerald} /><Text style={weeklyReportStyles.metricValue}>{String(value)}</Text><Text style={weeklyReportStyles.metricLabel}>{String(label)}</Text></View>)}</View><Text style={weeklyReportStyles.footnote}>{t("يُنشأ التقرير تلقائيًا كل ليلة جمعة الساعة 9:00 مساءً ويصل تنبيه عند جاهزيته.", "The report is generated every Friday at 9:00 PM, with a notification when it is ready.")}</Text></ScrollView>;
 }
 
 export function DashboardView({ t, water, isSyncing, onSync, onWater, onOpenTasks, onOpenAdvisor, onToast }: { t: (ar: string, en: string) => string; water: number; isSyncing: boolean; onSync: () => void; onWater: () => void; onOpenTasks: () => void; onOpenAdvisor: () => void; onToast: (message: string) => void }) {
@@ -1166,6 +1282,30 @@ const financeStyles = StyleSheet.create({
   budgetCategory: { color: palette.ink, fontSize: 9, fontWeight: "800" },
   budgetInput: { minHeight: 33, color: palette.ink, fontSize: 11, borderWidth: 1, borderColor: "rgba(255,255,255,0.10)", borderRadius: 8, paddingHorizontal: 8, backgroundColor: palette.card },
   budgetStatus: { color: palette.emerald, fontSize: 8, fontWeight: "800", lineHeight: 12 },
+});
+
+const gamificationStyles = StyleSheet.create({
+  xpPill: { minHeight: 32, paddingHorizontal: 8, borderRadius: 10, borderWidth: 1, borderColor: "rgba(255,195,107,0.38)", backgroundColor: "rgba(255,195,107,0.10)", flexDirection: "row", alignItems: "center", gap: 4 },
+  xpText: { color: palette.amber, fontSize: 9, fontWeight: "900" },
+});
+
+const weeklyReportStyles = StyleSheet.create({
+  hero: { backgroundColor: "rgba(181,156,255,0.14)", borderWidth: 1, borderColor: "rgba(181,156,255,0.45)", borderRadius: 20, padding: 18, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  eyebrow: { color: palette.muted, fontSize: 11, fontWeight: "800" },
+  score: { color: palette.ink, fontSize: 42, lineHeight: 50, fontWeight: "900" },
+  scoreSuffix: { color: palette.muted, fontSize: 14 },
+  scoreRing: { width: 56, height: 56, borderRadius: 28, backgroundColor: "rgba(181,156,255,0.18)", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(181,156,255,0.55)" },
+  personaRow: { flexDirection: "row", gap: 8 },
+  persona: { flex: 1, minHeight: 42, borderRadius: 12, paddingHorizontal: 10, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, borderWidth: 1, borderColor: "rgba(181,156,255,0.34)", backgroundColor: "rgba(255,255,255,0.03)" },
+  personaActive: { backgroundColor: palette.purple, borderColor: palette.purple },
+  personaText: { color: palette.purple, fontSize: 10, fontWeight: "900" },
+  summary: { backgroundColor: "rgba(56,216,255,0.08)", borderRadius: 16, borderWidth: 1, borderColor: "rgba(56,216,255,0.25)", padding: 14, flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  summaryText: { flex: 1, color: palette.ink, fontSize: 12, lineHeight: 20, textAlign: "right" },
+  metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
+  metric: { width: "48.5%", minHeight: 90, backgroundColor: "rgba(255,255,255,0.035)", borderWidth: 1, borderColor: "rgba(255,255,255,0.10)", borderRadius: 15, padding: 12, gap: 5 },
+  metricValue: { color: palette.ink, fontSize: 16, fontWeight: "900" },
+  metricLabel: { color: palette.muted, fontSize: 9, fontWeight: "700" },
+  footnote: { color: palette.muted, fontSize: 10, lineHeight: 16, textAlign: "center", paddingHorizontal: 10 },
 });
 
 const styles = StyleSheet.create({

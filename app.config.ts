@@ -73,7 +73,7 @@ const config: ExpoConfig = {
     googleServicesFile: "./google-services.json",
     // READ_SMS is Android-only and requested only after the user enables the opt-in bank-SMS tracker.
     // Play distribution requires the applicable SMS Permissions Declaration and Data safety disclosure.
-    permissions: ["POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "READ_SMS"],
+    permissions: ["POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "READ_SMS", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION"],
     intentFilters: [
       {
         action: "VIEW",
@@ -116,6 +116,15 @@ const config: ExpoConfig = {
         microphonePermission: "Allow $(PRODUCT_NAME) to access your microphone.",
       },
     ],
+    [
+      "expo-location",
+      {
+        locationWhenInUsePermission: "Allow OMNI LIFE to use your location to link a task to a place.",
+        locationAlwaysAndWhenInUsePermission: "Allow OMNI LIFE to remind you about tasks when you arrive at a linked place.",
+        isAndroidBackgroundLocationEnabled: true,
+      },
+    ],
+    "expo-task-manager",
     [
       "expo-video",
       {

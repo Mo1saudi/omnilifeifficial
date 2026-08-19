@@ -125,3 +125,8 @@
 - [x] Investigate and repair the reported administrator manual-login rejection for the configured account credentials.
 - [x] Add manual transaction category correction and a monthly category-based spending report in Finance.
 - [x] Add configurable monthly budgets per Finance category with budget-status indicators and local exceedance alerts.
+- [x] Add consent-based AI voice quick capture with recording, transcription, intent routing, and immediate save feedback.
+- [x] Add weekly analytics, selectable gentle or strict personas, a glass-style report, and a Friday 9 PM report reminder.
+- [x] Generate the Friday 9 PM weekly retrospective on the server even while the application is closed, then send a user push notification.
+- [x] Add opt-in task location mapping and native geofence reminders with safe background permission handling.
+- [x] Add XP, levels, achievement badges, level-up feedback, and dashboard progress tied to core actions.

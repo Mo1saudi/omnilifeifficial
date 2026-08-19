@@ -9,6 +9,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { registerTelegramWebhookRoutes } from "../telegram-webhook";
 import { registerNotificationCampaignScheduledRoute } from "../notification-campaign-scheduled";
+import { registerWeeklyRetrospectiveScheduledRoute } from "../weekly-retrospective-scheduled";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -61,6 +62,7 @@ async function startServer() {
   registerOAuthRoutes(app);
   registerTelegramWebhookRoutes(app);
   registerNotificationCampaignScheduledRoute(app);
+  registerWeeklyRetrospectiveScheduledRoute(app);
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, timestamp: Date.now() });

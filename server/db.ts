@@ -1,6 +1,6 @@
 import { and, count, desc, eq, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { adminAuditLogs, featureUsageEvents, feedbackSubmissions, inAppAdvertisements, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, subscriptionRequests, supportLinks, type AdminAuditLog, type InAppAdvertisement, type InsertAdminAuditLog, type InsertInAppAdvertisement, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
+import { adminAuditLogs, featureUsageEvents, feedbackSubmissions, inAppAdvertisements, manualProfiles, notificationCampaignDeliveries, notificationCampaigns, notificationDevices, subscriptionRequests, supportLinks, userBadges, userGamification, weeklyAnalyticsSnapshots, weeklyReports, type AdminAuditLog, type InAppAdvertisement, type InsertAdminAuditLog, type InsertInAppAdvertisement, type InsertManualProfile, type InsertNotificationCampaign, type InsertNotificationDevice, type ManualProfile, InsertUser, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -361,4 +361,49 @@ export async function getAdministratorDashboardMetrics() {
     database.select({ feature: featureUsageEvents.feature, total: sql<number>`count(*)` }).from(featureUsageEvents).groupBy(featureUsageEvents.feature).orderBy(desc(sql`count(*)`)).limit(6),
   ]);
   return { manualUsers: Number(manual?.total ?? 0), oauthUsers: Number(oauth?.total ?? 0), pendingFeedback: Number(feedback?.total ?? 0), pendingSubscriptions: Number(subscriptions?.total ?? 0), topFeatures: features.map((row) => ({ feature: row.feature, total: Number(row.total) })) };
+}
+
+export async function upsertWeeklyAnalyticsSnapshot(input: { email: string; persona: "gentle" | "strict"; payload: string }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for weekly analytics");
+  const email = input.email.toLowerCase();
+  await database.insert(weeklyAnalyticsSnapshots).values({ email, persona: input.persona, payload: input.payload }).onDuplicateKeyUpdate({ set: { persona: input.persona, payload: input.payload, updatedAt: new Date() } });
+}
+
+export async function listWeeklyAnalyticsSnapshots() {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(weeklyAnalyticsSnapshots);
+}
+
+export async function createWeeklyReport(input: { email: string; weekStart: Date; weekEnd: Date; persona: "gentle" | "strict"; score: number; summary: string; metrics: string }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for weekly reports");
+  const result = await database.insert(weeklyReports).values({ ...input, email: input.email.toLowerCase() });
+  const rows = await database.select().from(weeklyReports).where(eq(weeklyReports.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Weekly report was not created");
+  return rows[0];
+}
+
+export async function getLatestWeeklyReport(email: string) {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(weeklyReports).where(eq(weeklyReports.email, email.toLowerCase())).orderBy(desc(weeklyReports.createdAt)).limit(1);
+  return rows[0];
+}
+
+export async function upsertGamification(input: { email: string; xpPoints: number; level: number; completedTasks: number; habitDays: number; financeDays: number; badges: string[] }) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available for gamification");
+  const email = input.email.toLowerCase();
+  await database.insert(userGamification).values({ email, xpPoints: input.xpPoints, level: input.level, completedTasks: input.completedTasks, habitDays: input.habitDays, financeDays: input.financeDays }).onDuplicateKeyUpdate({ set: { xpPoints: input.xpPoints, level: input.level, completedTasks: input.completedTasks, habitDays: input.habitDays, financeDays: input.financeDays, updatedAt: new Date() } });
+  for (const badge of input.badges) await database.insert(userBadges).values({ email, badge }).onDuplicateKeyUpdate({ set: { badge } });
+}
+
+export async function getGamification(email: string) {
+  const database = await getDb();
+  if (!database) return { xpPoints: 0, level: 1, completedTasks: 0, habitDays: 0, financeDays: 0, badges: [] as string[] };
+  const [state] = await database.select().from(userGamification).where(eq(userGamification.email, email.toLowerCase())).limit(1);
+  const badges = await database.select().from(userBadges).where(eq(userBadges.email, email.toLowerCase()));
+  return { xpPoints: state?.xpPoints ?? 0, level: state?.level ?? 1, completedTasks: state?.completedTasks ?? 0, habitDays: state?.habitDays ?? 0, financeDays: state?.financeDays ?? 0, badges: badges.map((item) => item.badge) };
 }

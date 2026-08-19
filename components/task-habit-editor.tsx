@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 
 import { NativeDateTimePicker } from "@/components/native-date-time-picker";
 import { TASK_REMINDER_OPTIONS, habitDailyTarget, normalizeTaskReminderOffsets, taskReminderLimit, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
+import type { TaskLocation } from "@/lib/task-geofencing";
 
 export type PlannerMode = "task" | "habit" | null;
 
@@ -12,6 +13,7 @@ export type TaskDraftInput = {
   detail: string;
   dueAt: string;
   reminderOffsets: TaskReminderOffset[];
+  location?: TaskLocation;
 };
 
 export type HabitDraftInput = {
@@ -28,11 +30,12 @@ type Props = {
   onClose: () => void;
   onCreateTask: (input: TaskDraftInput) => void;
   onCreateHabit: (input: HabitDraftInput) => void;
+  onCaptureTaskLocation: () => Promise<TaskLocation | null>;
 };
 
 const colors = { canvas: "#07111F", card: "#10233A", cyan: "#38D8FF", emerald: "#4FE1A8", warning: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9", border: "#1C3B56", coral: "#FF7A76" };
 
-export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTask, onCreateHabit }: Props) {
+export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTask, onCreateHabit, onCaptureTaskLocation }: Props) {
   const [title, setTitle] = useState("");
   const [detail, setDetail] = useState("");
   const [dueAt, setDueAt] = useState(() => new Date(Date.now() + 60 * 60 * 1000));
@@ -40,6 +43,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
   const [frequency, setFrequency] = useState<HabitFrequency>("daily");
   const [reminderTimes, setReminderTimes] = useState<Date[]>([new Date(Date.now() + 60 * 60 * 1000)]);
   const [message, setMessage] = useState("");
+  const [taskLocation, setTaskLocation] = useState<TaskLocation | undefined>();
   const t = (ar: string, en: string) => isArabic ? ar : en;
 
   useEffect(() => {
@@ -51,6 +55,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
     setFrequency("daily");
     setReminderTimes([new Date(Date.now() + 60 * 60 * 1000)]);
     setMessage("");
+    setTaskLocation(undefined);
   }, [mode]);
 
   const toggleOffset = (offset: TaskReminderOffset) => {
@@ -84,7 +89,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
         setMessage(t("اختر موعدًا مستقبليًا للمهمة.", "Choose a future due time."));
         return;
       }
-      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium) });
+      onCreateTask({ title: title.trim(), detail: detail.trim(), dueAt: dueAt.toISOString(), reminderOffsets: normalizeTaskReminderOffsets(offsets, isPremium), location: taskLocation });
       onClose();
       return;
     }
@@ -112,6 +117,7 @@ export function TaskHabitEditor({ mode, isArabic, isPremium, onClose, onCreateTa
             <NativeDateTimePicker label={t("الوقت", "Time")} value={dueAt} mode="time" onChange={setDueAt} isArabic={isArabic} />
             <View style={styles.labelRow}><SectionLabel text={t("اختَر التذكيرات", "Choose reminders")} /><Text style={styles.limit}>{offsets.length}/{taskReminderLimit(isPremium)}</Text></View>
             <View style={styles.optionGrid}>{TASK_REMINDER_OPTIONS.map((option) => <Choice key={option.id} selected={offsets.includes(option.id)} label={isArabic ? option.labelAr : option.labelEn} onPress={() => toggleOffset(option.id)} />)}</View>
+            <Pressable onPress={() => { void onCaptureTaskLocation().then((location) => { if (location) { setTaskLocation(location); setMessage(t(`تم ربط المهمة بـ ${location.label} ضمن نصف قطر ${location.radius}م.`, `Task linked to ${location.label} within ${location.radius}m.`)); } else setMessage(t("تعذر الحصول على الموقع. اسمح بإذن الموقع وجرب مرة أخرى.", "Could not get your location. Allow location access and try again.")); }); }} style={[styles.addTime, taskLocation && { borderColor: colors.emerald, backgroundColor: "rgba(79,225,168,0.10)" }]}><MaterialIcons name={taskLocation ? "location-on" : "add-location-alt"} size={18} color={taskLocation ? colors.emerald : colors.cyan} /><Text style={[styles.addTimeText, { color: taskLocation ? colors.emerald : colors.cyan }]}>{taskLocation ? t("تم ربط الموقع الحالي", "Current location linked") : t("ربط المهمة بموقعي الحالي", "Link task to my current location")}</Text></Pressable>
             {!isPremium ? <PremiumHint text={t("المجاني: تذكيران من الخيارات الخمسة لكل مهمة.", "Free: choose two of five reminders per task.")} /> : null}
           </> : <>
             <SectionLabel text={t("تكرار العادة", "Habit recurrence")} />

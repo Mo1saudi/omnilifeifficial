@@ -2,7 +2,7 @@ import { COOKIE_NAME } from "../shared/const.js";
 import { isAuthorizedOmniAdmin } from "../shared/admin-access.js";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { parse as parseCookie } from "cookie";
-import { createHeartbeatJob } from "./_core/heartbeat";
+import { createHeartbeatJob, listHeartbeatJobs } from "./_core/heartbeat";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
@@ -12,8 +12,11 @@ import * as db from "./db";
 import { dispatchNotificationCampaign, sendSubscriptionStatusPush } from "./notification-campaign-service";
 import { storageGetSignedUrl, storagePut } from "./storage";
 import { invokeLLM } from "./_core/llm";
+import { transcribeAudio } from "./_core/voiceTranscription";
 import { manualLoginSchema, manualRegistrationSchema, telegramPasswordResetConfirmationSchema, telegramPasswordResetRequestSchema } from "../shared/manual-profile-validation.js";
 import * as supabase from "./supabase";
+import { parseVoiceQuickIntent } from "../lib/voice-intent";
+import { generateWeeklyRetrospectives } from "./weekly-retrospective-service";
 
 const omniAdminProcedure = publicProcedure.use(({ ctx, next }) => {
   if (!isAuthorizedOmniAdmin(ctx.user?.email ?? ctx.manualUserEmail)) {
@@ -78,6 +81,57 @@ async function migrateVerifiedLegacyManualProfile(email: string, pin: string) {
 export const appRouter = router({
   // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
+  voiceQuickCapture: router({
+    process: publicProcedure
+      .input(z.object({ audioBase64: z.string().min(64).max(16_000_000), contentType: z.enum(["audio/m4a", "audio/mp4", "audio/webm", "audio/wav", "audio/ogg"]) }))
+      .mutation(async ({ ctx, input }) => {
+        requireSignedInIdentity(ctx);
+        const transcription = await transcribeAudio({
+          audioUrl: `data:${input.contentType};base64,${input.audioBase64}`,
+          language: "ar",
+          prompt: "Arabic OMNI LIFE voice capture. Preserve amounts, dates, task titles, and merchant names exactly.",
+        });
+        if ("error" in transcription) throw new TRPCError({ code: "BAD_REQUEST", message: transcription.error });
+        const text = transcription.text.trim();
+        if (!text) throw new TRPCError({ code: "BAD_REQUEST", message: "No speech was detected." });
+        return { text, intent: parseVoiceQuickIntent(text) };
+      }),
+  }),
+  weeklyRetrospective: router({
+    syncSnapshot: publicProcedure
+      .input(z.object({ persona: z.enum(["gentle", "strict"]), completedTasks: z.number().int().min(0), delayedTasks: z.number().int().min(0), habitsCompleted: z.number().int().min(0), habitsPlanned: z.number().int().min(0), expensesEgp: z.number().min(0), budgetOverages: z.number().int().min(0), xpEarned: z.number().int().min(0) }))
+      .mutation(async ({ ctx, input }) => {
+        const identity = requireSignedInIdentity(ctx);
+        await db.upsertWeeklyAnalyticsSnapshot({ email: identity.email, persona: input.persona, payload: JSON.stringify(input) });
+        return { ok: true };
+      }),
+    latest: publicProcedure.query(async ({ ctx }) => {
+      const identity = requireSignedInIdentity(ctx);
+      return db.getLatestWeeklyReport(identity.email);
+    }),
+    enableFridaySchedule: omniAdminProcedure.mutation(async ({ ctx }) => {
+      const session = parseCookie(ctx.req.headers.cookie ?? "")[COOKIE_NAME] ?? "";
+      const existing = await listHeartbeatJobs(session, { pageSize: 100 });
+      const job = existing.jobs.find((item) => item.name === "omni-weekly-retrospective");
+      if (job) return { taskUid: job.taskUid, reused: true, nextExecutionAt: job.nextExecutionAt ?? null };
+      const created = await createHeartbeatJob({ name: "omni-weekly-retrospective", cron: "0 0 18 * * 5", path: "/api/scheduled/weekly-retrospective", description: "OMNI LIFE Friday 21:00 GMT+3 weekly retrospective" }, session);
+      return { ...created, reused: false };
+    }),
+    runNowForAdmin: omniAdminProcedure.mutation(async () => ({ generated: await generateWeeklyRetrospectives() })),
+  }),
+  gamification: router({
+    current: publicProcedure.query(async ({ ctx }) => {
+      const identity = requireSignedInIdentity(ctx);
+      return db.getGamification(identity.email);
+    }),
+    save: publicProcedure
+      .input(z.object({ xp: z.number().int().min(0), level: z.number().int().min(1), completedTasks: z.number().int().min(0), habitDays: z.number().int().min(0), financeDays: z.number().int().min(0), badges: z.array(z.string().min(1).max(80)).max(10) }))
+      .mutation(async ({ ctx, input }) => {
+        const identity = requireSignedInIdentity(ctx);
+        await db.upsertGamification({ email: identity.email, xpPoints: input.xp, level: input.level, completedTasks: input.completedTasks, habitDays: input.habitDays, financeDays: input.financeDays, badges: input.badges });
+        return { ok: true };
+      }),
+  }),
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {
