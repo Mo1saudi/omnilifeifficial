@@ -1,5 +1,5 @@
 export type OmniNotificationTarget = {
-  kind: "task" | "habit";
+  kind: "task" | "habit" | "finance" | "ideas" | "dashboard";
   id: string;
 };
 
@@ -8,7 +8,8 @@ export function supportsNativeNotifications(platform: string) {
 }
 
 export function buildOmniNotificationRoute(target: OmniNotificationTarget) {
-  const params = new URLSearchParams({ screen: target.kind === "task" ? "tasks" : "habits", targetId: target.id });
+  const screen = target.kind === "task" ? "tasks" : target.kind === "habit" ? "habits" : target.kind;
+  const params = new URLSearchParams({ screen, targetId: target.id });
   return `/?${params.toString()}`;
 }
 
@@ -18,6 +19,6 @@ export function parseOmniNotificationTarget(data: unknown): OmniNotificationTarg
   if (!candidate || typeof candidate !== "object") return null;
 
   const { kind, id } = candidate as Record<string, unknown>;
-  if ((kind !== "task" && kind !== "habit") || typeof id !== "string" || !id.trim()) return null;
+  if ((kind !== "task" && kind !== "habit" && kind !== "finance" && kind !== "ideas" && kind !== "dashboard") || typeof id !== "string" || !id.trim()) return null;
   return { kind, id };
 }

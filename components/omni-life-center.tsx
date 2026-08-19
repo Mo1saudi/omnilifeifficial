@@ -1,5 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import * as Haptics from "expo-haptics";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
@@ -36,9 +37,10 @@ import { useAuth } from "@/hooks/use-auth";
 import { isAuthorizedOmniAdmin } from "@/lib/admin-access";
 import { clearManualProfile, loadManualProfile, loadWelcomeSeen, markWelcomeSeen, saveManualProfile, type ManualProfileSession } from "@/lib/manual-session";
 import { buildFrictionSteps, filterLifeTasks, getAdvisorResponse } from "@/lib/omni-life-center-utils";
-import { configureOmniNotificationChannel } from "@/lib/omni-notifications";
+import { configureOmniNotificationChannel, scheduleAutomaticOmniRoutineNotifications } from "@/lib/omni-notifications";
 import { registerOmniRemotePushDevice } from "@/lib/omni-remote-push";
 import { importSingleDeviceContact } from "@/lib/contact-import";
+import { prioritizeTasksForToday, type DailyEnergyLevel, type DailyMood } from "@/lib/daily-home-guidance";
 import { canAddRecurringFinanceEntry, FREE_RECURRING_FINANCE_LIMIT } from "@/lib/recurring-finance-rules";
 import { canAccessPremiumFeature, hasPremiumAccess } from "@/lib/subscription-guard";
 import { habitDailyTarget, scheduleHabitReminderTimes, scheduleTaskReminderOffsets, TASK_REMINDER_OPTIONS, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
@@ -188,6 +190,8 @@ export function OmniLifeCenter() {
   const water = 2100;
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [habits, setHabits] = useState<Habit[]>(initialHabits);
+  const [dailyEnergy, setDailyEnergy] = useState<DailyEnergyLevel>("high");
+  const [dailyMood, setDailyMood] = useState<DailyMood>("good");
   const [habitCompletionCounts, setHabitCompletionCounts] = useState<Record<string, number>>({});
   const [ideas, setIdeas] = useState<Idea[]>(initialIdeas);
   const [subs, setSubs] = useState<Subscription[]>(initialSubs);
@@ -228,7 +232,9 @@ export function OmniLifeCenter() {
   const createInAppAdMutation = trpc.admin.advertisements.create.useMutation({ onSuccess: () => { void inAppAdsQuery.refetch(); void auditQuery.refetch(); } });
   const setInAppAdActiveMutation = trpc.admin.advertisements.setActive.useMutation({ onSuccess: () => { void inAppAdsQuery.refetch(); void auditQuery.refetch(); } });
   const entitlementQuery = trpc.subscriptions.entitlement.useQuery(undefined, { enabled: Boolean(manualProfile?.email ?? user?.email) });
+  const productivityCoachMutation = trpc.productivityCoach.advise.useMutation();
   const hasPlanningPremium = isAdmin || hasPremiumAccess(entitlementQuery.data);
+  const prioritizedHomeTasks = useMemo(() => prioritizeTasksForToday(tasks, dailyEnergy, dailyMood), [dailyEnergy, dailyMood, tasks]);
   const completedHabitIds = useMemo(() => habits.filter((habit) => (habitCompletionCounts[habit.id] ?? 0) >= habitDailyTarget(habit.reminderTimes, hasPlanningPremium)).map((habit) => habit.id), [habitCompletionCounts, habits, hasPlanningPremium]);
 
   const openPremiumScreen = (target: Screen) => {
@@ -334,8 +340,25 @@ export function OmniLifeCenter() {
   };
 
   const routeFromNotification = useCallback((target: OmniNotificationTarget) => {
-    setScreen(target.kind === "task" ? "tasks" : "habits");
-    setToast(isArabic ? `تم فتح ${target.kind === "task" ? "المهمة" : "العادة"} المرتبطة بالتنبيه.` : `Opened the ${target.kind} connected to this alert.`);
+    const destination: Screen = target.kind === "task" ? "tasks" : target.kind === "habit" ? "habits" : target.kind;
+    setScreen(destination);
+    setToast(isArabic ? "تم فتح القسم المرتبط بالتنبيه." : "Opened the section connected to this alert.");
+  }, [isArabic]);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const stored = await AsyncStorage.getItem("omni-life-automatic-routine-ids");
+        const previousIds = stored ? JSON.parse(stored) as string[] : [];
+        const result = await scheduleAutomaticOmniRoutineNotifications(isArabic, previousIds);
+        if (!cancelled && result.ids.length > 0) await AsyncStorage.setItem("omni-life-automatic-routine-ids", JSON.stringify(result.ids));
+      } catch (error) {
+        console.warn("[Notifications] Automatic routine scheduling failed:", error);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [isArabic]);
 
   useEffect(() => {
@@ -544,16 +567,26 @@ export function OmniLifeCenter() {
     setDraft("");
   };
 
-  const sendAdvice = (raw?: string) => {
+  const sendAdvice = async (raw?: string) => {
     const message = (raw ?? chatInput).trim();
     if (!message) return;
     const userMessage: ChatMessage = { id: `u-${Date.now()}`, from: "user", text: message };
     setChat((current) => [...current, userMessage]);
     setChatInput("");
-    setTimeout(() => {
+    try {
+      const response = await productivityCoachMutation.mutateAsync({
+        message,
+        isArabic,
+        energy: dailyEnergy,
+        mood: dailyMood,
+        tasks: tasks.slice(0, 12).map((task) => ({ title: task.title, detail: task.detail, energy: task.energy, priority: task.priority, done: task.done })),
+      });
+      setChat((current) => [...current, { id: `a-${Date.now()}`, from: "ai", text: response.message }]);
+    } catch {
       const response = getAdvisorResponse(message, isArabic, water);
       setChat((current) => [...current, { id: `a-${Date.now()}`, from: "ai", text: response }]);
-    }, 550);
+      setToast(t("تعذر الاتصال بالمساعد الذكي الآن؛ هذه نصيحة محلية سريعة.", "The AI assistant is unavailable; here is a quick local suggestion."));
+    }
   };
 
   const dashboard = (
@@ -561,7 +594,7 @@ export function OmniLifeCenter() {
       isArabic={isArabic}
       isSyncing={isSyncing}
       onSync={triggerSync}
-      tasks={tasks}
+      tasks={prioritizedHomeTasks}
       habits={habits}
       completedHabitIds={completedHabitIds}
       onQuickAddTask={addQuickTask}
@@ -571,7 +604,18 @@ export function OmniLifeCenter() {
       onOpenTasks={() => setScreen("tasks")}
       onOpenHabits={() => setScreen("habits")}
       onOpenFinance={() => openPremiumScreen("finance")}
+      onOpenIdeas={() => setScreen("ideas")}
+      onOpenRelationships={() => setScreen("relationships")}
       onOpenAdvisor={() => openPremiumScreen("advisor")}
+      onOpenCommunity={() => setScreen("community")}
+      onOpenNotifications={() => setScreen("notifications")}
+      onOpenSettings={() => setScreen("settings")}
+      isAdmin={isAdmin}
+      onOpenAppControl={() => setScreen("admin")}
+      dailyEnergy={dailyEnergy}
+      dailyMood={dailyMood}
+      onDailyEnergyChange={setDailyEnergy}
+      onDailyMoodChange={setDailyMood}
     />
   );
 
@@ -584,7 +628,7 @@ export function OmniLifeCenter() {
     : screen === "finance" ? <FinanceView t={t} tab="cashflow" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => setScreen("ideas")} onOpenRelationships={() => setScreen("relationships")} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer("transaction")} />
     : screen === "ideas" ? <FinanceView t={t} tab="ideas" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => undefined} onOpenRelationships={() => setScreen("relationships")} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer("idea")} />
     : screen === "relationships" ? <FinanceView t={t} tab="contacts" setTab={() => undefined} subs={subs} ideas={ideas} contacts={contacts} onOpenIdeas={() => setScreen("ideas")} onOpenRelationships={() => undefined} onImportContact={() => { void handleImportContact(); }} importingContact={isImportingContact} onToggleWaste={(id) => setSubs((current) => current.map((sub) => sub.id === id ? { ...sub, wasteful: !sub.wasteful } : sub))} onDelete={confirmRecurringFinanceDeletion} onAddRecurring={openRecurringFinanceEditor} onConvert={(idea) => { setTasks((current) => [{ id: `task-${Date.now()}`, title: idea.title, detail: idea.detail, energy: "medium", priority: "high", done: false, reschedules: 0 }, ...current]); setIdeas((current) => current.map((item) => item.id === idea.id ? { ...item, archived: true } : item)); setToast(t("تحولت الفكرة إلى مهمة في قائمة العمل.", "Idea converted to a task.")); }} onArchive={(id) => setIdeas((current) => current.map((idea) => idea.id === id ? { ...idea, archived: true } : idea))} onAdd={() => setComposer("contact")} />
-    : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => sendAdvice()} onPrompt={sendAdvice} />
+    : screen === "advisor" ? <AdvisorView t={t} messages={chat} input={chatInput} setInput={setChatInput} onSend={() => { void sendAdvice(); }} onPrompt={(prompt) => { void sendAdvice(prompt); }} isLoading={productivityCoachMutation.isPending} />
     : screen === "community" ? <CommunityView userName={manualProfile?.fullName ?? user?.name ?? "OMNI LIFE user"} email={manualProfile?.email ?? user?.email ?? ""} isArabic={isArabic} initialPlan={checkoutPlan} onToast={setToast} />
     : screen === "admin" ? (isAdmin ? <AdminDashboardView isArabic={isArabic} onToast={setToast} /> : <View style={styles.emptyState}><Text style={styles.emptyTitle}>{t("هذه الصفحة مخصصة للمدير.", "This screen is restricted to the administrator.")}</Text></View>)
     : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} inAppAds={inAppAdsQuery.data ?? []} inAppAdsBusy={createInAppAdMutation.isPending || setInAppAdActiveMutation.isPending} onCreateInAppAd={(input) => { void handleCreateInAppAd(input); }} onSetInAppAdActive={(id, active) => { void handleSetInAppAdActive(id, active); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
@@ -766,16 +810,16 @@ function FinanceView({ t, tab, setTab, subs, ideas, contacts, onOpenIdeas, onOpe
   const money = (amount: number) => t(`${amount.toLocaleString("ar-EG")} ج.م`, `${amount.toLocaleString("en-US")} EGP`);
   const title = tab === "cashflow" ? t("المال", "Finance") : tab === "ideas" ? t("الأفكار", "Ideas") : t("العلاقات", "Relationships");
   const subtitle = tab === "cashflow" ? t("التدفق والالتزامات الدورية بالجنيه المصري.", "Cashflow and recurring obligations in EGP.") : tab === "ideas" ? t("مساحة مستقلة للأفكار وتحويلها إلى مهام.", "A dedicated space for ideas and execution.") : t("جهات الاتصال والعلاقات المهمة في مكان مستقل.", "Important contacts and relationships in a dedicated place.");
-  const header = <><ScreenTitle title={title} subtitle={subtitle} action={<Pressable onPress={tab === "cashflow" ? onAddRecurring : onAdd} style={({ pressed }) => [styles.fab, pressed && styles.pressed]}><Icon name="add" size={23} color={palette.canvas} /></Pressable>} />{tab === "cashflow" ? <View style={financeShortcutStyles.row}><ActionButton label={t("الأفكار", "Ideas")} icon="lightbulb" compact onPress={onOpenIdeas} /><ActionButton label={t("العلاقات", "Relationships")} icon="groups" compact onPress={onOpenRelationships} tone="ghost" /></View> : null}</>;
+  const header = <ScreenTitle title={title} subtitle={subtitle} action={<Pressable onPress={tab === "cashflow" ? onAddRecurring : onAdd} style={({ pressed }) => [styles.fab, pressed && styles.pressed]}><Icon name="add" size={23} color={palette.canvas} /></Pressable>} />;
   if (tab === "ideas") return <FlatList data={ideas.filter((item) => !item.archived)} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={header} renderItem={({ item }) => <View style={[styles.ideaCard, item.old && { borderColor: palette.amber + "88" }]}><View style={styles.ideaHead}><Text style={styles.taskTitle}>{item.title}</Text>{item.old ? <Tag label={t("رادار 90+ يوم", "90+ day radar")} color={palette.amber} /> : null}</View><Text style={styles.taskDetail}>{item.detail}</Text><View style={styles.ideaActions}><ActionButton label={t("تحويل لمهمة", "Execute")} icon="play-arrow" compact onPress={() => onConvert(item)} /><Pressable onPress={() => onArchive(item.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="archive" size={18} color={palette.muted} /></Pressable></View></View>} ListEmptyComponent={<Empty text={t("كل الأفكار مرتبة الآن.", "Your idea bank is clear.")} />} />;
   if (tab === "contacts") return <FlatList data={contacts} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<>{header}<View style={[styles.contactCard, { backgroundColor: "rgba(56,216,255,0.08)", borderColor: "rgba(56,216,255,0.32)" }]}><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{t("استيراد من جهات اتصال الهاتف", "Import from phone contacts")}</Text><Text style={styles.taskDetail}>{t("اختر شخصًا واحدًا فقط؛ لا ننسخ دفتر الهاتف كاملًا.", "Pick one person only; OMNI LIFE never copies your whole address book.")}</Text></View><ActionButton label={importingContact ? t("جارٍ الفتح…", "Opening…") : t("اختيار", "Pick")} icon="contacts" tone="cyan" compact onPress={onImportContact} /></View></>} renderItem={({ item }) => <View style={styles.contactCard}><View style={styles.contactAvatar}><Text style={styles.contactInitial}>{item.name.slice(0, 1)}</Text></View><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.name}</Text><Text style={[styles.cardCaption, { color: palette.cyan }]}>{item.phone} · {item.relation}</Text><Text style={styles.taskDetail}>{item.note}</Text></View><Pressable onPress={() => undefined} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="call" size={18} color={palette.emerald} /></Pressable></View>} />;
   return <FlatList data={subs} keyExtractor={(item) => item.id} contentContainerStyle={styles.listContent} ListHeaderComponent={<>{header}<View style={styles.cashflowCard}><Text style={styles.cardCaption}>{t("صافي التدفق الشهري", "Net monthly cashflow")}</Text><Text style={[styles.cashflowNumber, { color: cashflow >= 0 ? palette.emerald : palette.coral }]}>{money(cashflow)}</Text><View style={styles.cashflowSplit}><TinyStat label={t("الدخل", "Income")} value={money(income)} color={palette.emerald} /><TinyStat label={t("المصروفات", "Expenses")} value={money(expenses)} color={palette.coral} /></View></View><View style={styles.radarHeading}><Icon name="radar" size={19} color={palette.amber} /><Text style={styles.sectionTitle}>{t("الالتزامات الدورية", "Recurring finances")}</Text></View></>} renderItem={({ item }) => <View style={[styles.subscriptionCard, item.wasteful && { borderColor: palette.coral + "88" }]}><View style={{ flex: 1 }}><Text style={styles.taskTitle}>{item.title}</Text><Text style={styles.taskDetail}>{item.category} · {t("شهري", "monthly")}</Text></View><View style={{ alignItems: "flex-end", gap: 7 }}><Text style={[styles.subAmount, { color: palette.amber }]}>{money(item.amount)}</Text><View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><Pressable onPress={() => onToggleWaste(item.id)} style={({ pressed }) => [styles.wasteChip, item.wasteful && styles.wasteChipActive, pressed && styles.pressed]}><Text style={[styles.wasteText, item.wasteful && { color: palette.coral }]}>{item.wasteful ? t("مهدر", "Wasteful") : t("مفيد", "Useful")}</Text></Pressable><Pressable onPress={() => onDelete(item.id)} style={({ pressed }) => [styles.smallIcon, pressed && styles.pressed]}><Icon name="delete-outline" size={17} color={palette.coral} /></Pressable></View></View></View>} />;
 }
 
-function AdvisorView({ t, messages, input, setInput, onSend, onPrompt }: { t: (ar: string, en: string) => string; messages: ChatMessage[]; input: string; setInput: (value: string) => void; onSend: () => void; onPrompt: (text: string) => void }) {
+function AdvisorView({ t, messages, input, setInput, onSend, onPrompt, isLoading }: { t: (ar: string, en: string) => string; messages: ChatMessage[]; input: string; setInput: (value: string) => void; onSend: () => void; onPrompt: (text: string) => void; isLoading: boolean }) {
   const prompts = [t("ساعدني على كسر التسويف", "Help me break procrastination"), t("كيف أرتب طاقتي اليوم؟", "How should I manage my energy?"), t("راجع رادار المال", "Review my money radar")];
-  return <View style={{ flex: 1 }}><FlatList data={messages} keyExtractor={(item) => item.id} contentContainerStyle={styles.chatContent} showsVerticalScrollIndicator={false} ListHeaderComponent={<><ScreenTitle title={t("المستشار الذكي", "AI advisor")} subtitle={t("نصيحة عملية قصيرة لخطوتك التالية.", "A short, practical next-step insight.")} /><View style={styles.advisorHero}><View style={styles.advisorOrb}><Icon name="psychology" size={27} color={palette.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.cardHeading}>{t("مرحبًا، أنا Omni Advisor", "Welcome, I’m Omni Advisor")}</Text><Text style={styles.cardCaption}>{t("أقرأ سياقك الحالي وأساعدك على اختيار أقل خطوة مقاومة.", "I read your context and help you choose the least-resistant next step.")}</Text></View></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promptRow}>{prompts.map((prompt) => <Pressable key={prompt} onPress={() => onPrompt(prompt)} style={({ pressed }) => [styles.promptChip, pressed && styles.pressed]}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</ScrollView></>} renderItem={({ item }) => <View style={[styles.messageRow, item.from === "user" && styles.messageRowUser]}><View style={[styles.messageBubble, item.from === "user" ? styles.userBubble : styles.aiBubble]}>{item.from === "ai" ? <Icon name="auto-awesome" size={15} color={palette.cyan} /> : null}<Text style={[styles.messageText, item.from === "user" && { color: palette.canvas }]}>{item.text}</Text></View></View>} />
-    <View style={styles.chatComposer}><TextInput style={styles.chatInput} value={input} onChangeText={setInput} placeholder={t("اكتب سؤالك…", "Ask your question…")} placeholderTextColor={palette.muted} textAlign="right" onSubmitEditing={onSend} returnKeyType="send" /><Pressable onPress={onSend} style={({ pressed }) => [styles.sendButton, pressed && styles.pressed]}><Icon name="arrow-upward" size={20} color={palette.canvas} /></Pressable></View>
+  return <View style={{ flex: 1 }}><FlatList data={messages} keyExtractor={(item) => item.id} contentContainerStyle={styles.chatContent} showsVerticalScrollIndicator={false} ListHeaderComponent={<><ScreenTitle title={t("المستشار الذكي", "AI advisor")} subtitle={t("نصيحة عملية قصيرة لخطوتك التالية.", "A short, practical next-step insight.")} /><View style={styles.advisorHero}><View style={styles.advisorOrb}><Icon name="psychology" size={27} color={palette.cyan} /></View><View style={{ flex: 1 }}><Text style={styles.cardHeading}>{t("مرحبًا، أنا Omni Advisor", "Welcome, I’m Omni Advisor")}</Text><Text style={styles.cardCaption}>{t("أقرأ سياقك الحالي وأساعدك على اختيار أقل خطوة مقاومة.", "I read your context and help you choose the least-resistant next step.")}</Text></View></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promptRow}>{prompts.map((prompt) => <Pressable key={prompt} disabled={isLoading} onPress={() => onPrompt(prompt)} style={({ pressed }) => [styles.promptChip, isLoading && { opacity: 0.5 }, pressed && styles.pressed]}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</ScrollView></>} renderItem={({ item }) => <View style={[styles.messageRow, item.from === "user" && styles.messageRowUser]}><View style={[styles.messageBubble, item.from === "user" ? styles.userBubble : styles.aiBubble]}>{item.from === "ai" ? <Icon name="auto-awesome" size={15} color={palette.cyan} /> : null}<Text style={[styles.messageText, item.from === "user" && { color: palette.canvas }]}>{item.text}</Text></View></View>} />
+    <View style={styles.chatComposer}><TextInput editable={!isLoading} style={styles.chatInput} value={input} onChangeText={setInput} placeholder={isLoading ? t("المساعد يفكر…", "The assistant is thinking…") : t("اكتب سؤالك…", "Ask your question…")} placeholderTextColor={palette.muted} textAlign="right" onSubmitEditing={onSend} returnKeyType="send" /><Pressable disabled={isLoading} onPress={onSend} style={({ pressed }) => [styles.sendButton, isLoading && { opacity: 0.55 }, pressed && styles.pressed]}><Icon name={isLoading ? "hourglass-top" : "arrow-upward"} size={20} color={palette.canvas} /></Pressable></View>
   </View>;
 }
 

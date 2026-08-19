@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 
 import { buildOmniNotificationRoute, parseOmniNotificationTarget, supportsNativeNotifications, type OmniNotificationTarget } from "@/lib/notification-routing";
+import { getDailyEncouragement, getDailyReviewCopy } from "@/lib/daily-home-guidance";
 
 export const OMNI_HIGH_PRIORITY_CHANNEL = "omni-life-high-priority";
 
@@ -14,6 +15,7 @@ export type OmniNotificationInput = {
 
 export type OmniNotificationPermission = "granted" | "denied" | "unsupported";
 export type HabitReminderRepeat = "once" | "daily" | "weekly" | "monthly" | "yearly";
+export type OmniRoutineSchedule = { ids: string[]; scheduledDays: number };
 
 if (supportsNativeNotifications(Platform.OS)) {
   Notifications.setNotificationHandler({
@@ -167,6 +169,42 @@ export async function scheduleHabitReminderNotification(input: OmniNotificationI
       ...channel,
     },
   });
+}
+
+/**
+ * Schedules the next twelve days of automatic local OMNI LIFE routines. Date-based
+ * triggers allow the morning encouragement to vary by date rather than repeating one phrase.
+ */
+export async function scheduleAutomaticOmniRoutineNotifications(isArabic: boolean, previousIds: string[] = []): Promise<OmniRoutineSchedule> {
+  const permission = await requestOmniNotificationPermissions();
+  if (permission !== "granted") return { ids: [], scheduledDays: 0 };
+  await Promise.all(previousIds.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined)));
+
+  const ids: string[] = [];
+  const schedule = async (date: Date, input: OmniNotificationInput) => {
+    const id = await Notifications.scheduleNotificationAsync({
+      content: notificationContent(input),
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...(Platform.OS === "android" ? { channelId: OMNI_HIGH_PRIORITY_CHANNEL } : {}) },
+    });
+    ids.push(id);
+  };
+  const now = new Date();
+  for (let offset = 0; offset < 12; offset += 1) {
+    const day = new Date(now);
+    day.setDate(now.getDate() + offset);
+    const at = (hour: number, minute: number) => { const date = new Date(day); date.setHours(hour, minute, 0, 0); return date; };
+    const morning = at(8, 0);
+    if (morning.getTime() > now.getTime()) await schedule(morning, { title: isArabic ? "صباح الخير من OMNI LIFE" : "Good morning from OMNI LIFE", body: getDailyEncouragement(day), target: { kind: "dashboard", id: "daily-greeting" } });
+    const taskPulse = at(12, 30);
+    if (taskPulse.getTime() > now.getTime()) await schedule(taskPulse, { title: isArabic ? "لحظة إنجاز صغيرة" : "A small progress moment", body: isArabic ? "راجع مهمة واحدة واختر خطوة لا تحتاج أكثر من عشر دقائق." : "Review one task and choose a step that needs no more than ten minutes.", target: { kind: "task", id: "daily-task-pulse" } });
+    const financePulse = at(17, 0);
+    if (financePulse.getTime() > now.getTime()) await schedule(financePulse, { title: isArabic ? "نبضة المال" : "Money pulse", body: isArabic ? "راجع التزاماتك أو سجّل أي معاملة مالية قبل أن تنساها." : "Review recurring entries or record financial activity before you forget it.", target: { kind: "finance", id: "daily-finance-pulse" } });
+    const ideasPulse = at(19, 0);
+    if (ideasPulse.getTime() > now.getTime()) await schedule(ideasPulse, { title: isArabic ? "فكرة تستحق دقيقة" : "An idea deserves a minute", body: isArabic ? "دوّن فكرة سريعة أو حوّل فكرة موجودة إلى خطوة عملية." : "Capture a quick idea or turn an existing idea into one practical step.", target: { kind: "ideas", id: "daily-idea-pulse" } });
+    const review = at(21, 30);
+    if (review.getTime() > now.getTime()) await schedule(review, { title: isArabic ? "مراجعة نهاية اليوم" : "End-of-day review", body: getDailyReviewCopy(isArabic), target: { kind: "dashboard", id: "daily-review" } });
+  }
+  return { ids, scheduledDays: 12 };
 }
 
 export function observeOmniNotificationResponses(onTarget: (target: OmniNotificationTarget) => void) {

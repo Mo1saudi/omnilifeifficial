@@ -98,6 +98,14 @@
 - [x] Enforce a five-recurring-entry limit for Free accounts and unlimited recurring entries for paid or complimentary accounts.
 - [x] Separate Ideas and Relationships from Finance into dedicated OMNI LIFE screens with direct navigation.
 - [x] Reframe the administrator area as an app-control dashboard separate from ordinary account settings and profile controls.
+- [x] Redesign Home as a card dashboard with direct access to tasks, habits, finance, ideas, relationships, advisor, community, alerts, settings, and app control where authorized.
+- [x] Keep the Finance tab limited to transactions and recurring financial commitments; expose Ideas and Relationships only through Home cards.
+- [x] Show a different date-driven encouragement message on Home each day.
+- [x] Add daily mood and energy controls that reorder task recommendations based on the user's selections.
+- [x] Add an in-app AI productivity assistant for task prioritization and anti-procrastination guidance.
+- [x] Schedule an automatic morning greeting notification with the date-driven daily encouragement message.
+- [x] Schedule automatic in-app engagement reminders for tasks, habits, finance, and ideas without requiring administrator action.
+- [x] Schedule an automatic end-of-day review notification for tasks, financial activity, and daily reflection.
 - [x] Add Free, Pro Monthly (150 EGP), Pro Annual (1200 EGP), and Lifetime (3000 EGP) entitlement constants and manual payment options.
 - [x] Build a premium Deep Navy and Teal subscription paywall with clear savings and Lifetime popularity treatment.
 - [x] Add a centralized SubscriptionGuard to protect paid screens and allow complimentary `is_comped_free` accounts full Pro-equivalent access.

@@ -11,6 +11,7 @@ import { scryptSync, timingSafeEqual } from "crypto";
 import * as db from "./db";
 import { dispatchNotificationCampaign, sendSubscriptionStatusPush } from "./notification-campaign-service";
 import { storageGetSignedUrl, storagePut } from "./storage";
+import { invokeLLM } from "./_core/llm";
 import { manualLoginSchema, manualRegistrationSchema, telegramPasswordResetConfirmationSchema, telegramPasswordResetRequestSchema } from "../shared/manual-profile-validation.js";
 import * as supabase from "./supabase";
 
@@ -85,6 +86,28 @@ export const appRouter = router({
       return {
         success: true,
       } as const;
+    }),
+  }),
+  productivityCoach: router({
+    advise: publicProcedure.input(z.object({
+      message: z.string().trim().min(1).max(800),
+      isArabic: z.boolean(),
+      energy: z.enum(["high", "low"]),
+      mood: z.enum(["good", "low"]),
+      tasks: z.array(z.object({ title: z.string().max(160), detail: z.string().max(500), energy: z.enum(["high", "medium", "low"]), priority: z.enum(["high", "medium"]), done: z.boolean() })).max(12),
+    })).mutation(async ({ input }) => {
+      const response = await invokeLLM({
+        model: "gpt-5-mini",
+        maxTokens: 450,
+        messages: [
+          { role: "system", content: `You are OMNI LIFE's calm productivity coach. Reply only in ${input.isArabic ? "Arabic" : "English"}. Give practical, brief, non-medical advice. Help the user choose one immediate next action, reduce procrastination, and respect their reported energy and mood. Never claim certainty or diagnose mental health. Use short paragraphs and at most three numbered steps.` },
+          { role: "user", content: JSON.stringify({ userMessage: input.message, energy: input.energy, mood: input.mood, openTasks: input.tasks.filter((task) => !task.done) }) },
+        ],
+      });
+      const rawMessage = response.choices[0]?.message?.content;
+      const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
+      if (!message) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The productivity assistant did not return guidance." });
+      return { message };
     }),
   }),
   manualAuth: router({

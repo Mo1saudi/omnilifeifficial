@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { HomeHabitsWidget } from "@/components/home/home-habits-widget";
 import { HomeTasksWidget } from "@/components/home/home-tasks-widget";
+import { getDailyEncouragement, type DailyEnergyLevel, type DailyMood } from "@/lib/daily-home-guidance";
 
 type Task = {
   id: string;
@@ -31,20 +32,33 @@ type Props = {
   onOpenTasks: () => void;
   onOpenHabits: () => void;
   onOpenFinance: () => void;
+  onOpenIdeas: () => void;
+  onOpenRelationships: () => void;
   onOpenAdvisor: () => void;
+  onOpenCommunity: () => void;
+  onOpenNotifications: () => void;
+  onOpenSettings: () => void;
+  isAdmin: boolean;
+  onOpenAppControl: () => void;
+  dailyEnergy: DailyEnergyLevel;
+  dailyMood: DailyMood;
+  onDailyEnergyChange: (value: DailyEnergyLevel) => void;
+  onDailyMoodChange: (value: DailyMood) => void;
 };
 
-const colors = { obsidian: "#070C1B", glass: "#0F172A", cyan: "#38D8FF", emerald: "#4FE1A8", amber: "#FFC36B", ink: "#F2F7FC", muted: "#91A4B9" };
+const colors = { obsidian: "#070C1B", glass: "#0F172A", cyan: "#38D8FF", emerald: "#4FE1A8", amber: "#FFC36B", purple: "#B59CFF", ink: "#F2F7FC", muted: "#91A4B9" };
 
-export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completedHabitIds, onSync, onQuickAddTask, onToggleTask, onBreakFriction, onCompleteHabit, onOpenTasks, onOpenHabits, onOpenFinance, onOpenAdvisor }: Props) {
+export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completedHabitIds, onSync, onQuickAddTask, onToggleTask, onBreakFriction, onCompleteHabit, onOpenTasks, onOpenHabits, onOpenFinance, onOpenIdeas, onOpenRelationships, onOpenAdvisor, onOpenCommunity, onOpenNotifications, onOpenSettings, isAdmin, onOpenAppControl, dailyEnergy, dailyMood, onDailyEnergyChange, onDailyMoodChange }: Props) {
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const pending = tasks.filter((task) => !task.done).length;
+  const encouragement = getDailyEncouragement();
+  const today = new Date().toLocaleDateString(isArabic ? "ar-EG" : "en-US", { weekday: "long", day: "numeric", month: "long" });
 
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.greetingRow}>
         <View>
-          <Text style={styles.date}>{t("الثلاثاء، 18 أغسطس", "Tuesday, August 18")}</Text>
+          <Text style={styles.date}>{today}</Text>
           <Text style={styles.greeting}>{t("صباح إنتاجي وهادئ", "A focused, calm morning")}</Text>
         </View>
         <View style={styles.avatar}><Text style={styles.avatarText}>م</Text></View>
@@ -55,7 +69,7 @@ export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completed
           <View style={styles.energyIcon}><MaterialIcons name="bolt" size={20} color={colors.emerald} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.energyTitle}>{t("مؤشر طاقة اليوم", "Today’s energy")}</Text>
-            <Text style={styles.energyHint}>{t("ذروة تركيز: ابدأ بالمهمة الأصعب", "Peak focus: start with the hardest task")}</Text>
+            <Text style={styles.energyHint}>{dailyEnergy === "high" ? t("طاقتك عالية: ابدأ بالأولوية الأصعب.", "High energy: start with the toughest priority.") : t("طاقتك منخفضة: ابدأ بمهمة خفيفة وواضحة.", "Low energy: start with a clear, lighter task.")}</Text>
           </View>
           <Pressable onPress={onSync} style={({ pressed }) => [styles.syncButton, pressed && styles.pressed]}>
             <MaterialIcons name={isSyncing ? "sync" : "refresh"} size={16} color={colors.emerald} />
@@ -63,23 +77,36 @@ export function FocusedDashboard({ isArabic, isSyncing, tasks, habits, completed
           </Pressable>
         </View>
         <View style={styles.energyBottom}>
-          <Metric label={t("الطاقة", "Energy")} value="88%" color={colors.cyan} />
-          <Metric label={t("التركيز", "Focus")} value={t("عالٍ", "High")} color={colors.emerald} />
+          <Metric label={t("الطاقة", "Energy")} value={dailyEnergy === "high" ? t("عالية", "High") : t("منخفضة", "Low")} color={colors.cyan} />
+          <Metric label={t("المزاج", "Mood")} value={dailyMood === "good" ? t("جيد", "Good") : t("منخفض", "Low")} color={dailyMood === "good" ? colors.emerald : colors.amber} />
           <Metric label={t("المهام", "Tasks")} value={`${pending}`} color={colors.amber} />
         </View>
-        <Text style={styles.wisdom}>{t("حكمة اليوم: البداية الصغيرة أهم من الخطة المثالية.", "Daily thought: a small start beats a perfect plan.")}</Text>
+        <Text style={styles.wisdom}>{t(`حكمة اليوم: ${encouragement}`, `Today’s encouragement: ${encouragement}`)}</Text>
+      </View>
+
+      <View style={styles.checkInCard}>
+        <View style={styles.checkInHead}><MaterialIcons name="self-improvement" size={18} color={colors.purple} /><View style={{ flex: 1 }}><Text style={styles.checkInTitle}>{t("كيف تشعر اليوم؟", "How are you today?")}</Text><Text style={styles.checkInHint}>{t("سيُعاد ترتيب اقتراحات المهام بناءً على اختيارك.", "Task suggestions will be reordered from your choices.")}</Text></View></View>
+        <Text style={styles.choiceLabel}>{t("الطاقة", "Energy")}</Text><View style={styles.choiceRow}><Choice label={t("عالية", "High")} icon="bolt" selected={dailyEnergy === "high"} color={colors.cyan} onPress={() => onDailyEnergyChange("high")} /><Choice label={t("منخفضة", "Low")} icon="battery-alert" selected={dailyEnergy === "low"} color={colors.amber} onPress={() => onDailyEnergyChange("low")} /></View>
+        <Text style={styles.choiceLabel}>{t("المزاج", "Mood")}</Text><View style={styles.choiceRow}><Choice label={t("جيد", "Good")} icon="sentiment-satisfied-alt" selected={dailyMood === "good"} color={colors.emerald} onPress={() => onDailyMoodChange("good")} /><Choice label={t("سيء", "Low")} icon="sentiment-dissatisfied" selected={dailyMood === "low"} color={colors.amber} onPress={() => onDailyMoodChange("low")} /></View>
       </View>
 
       <HomeTasksWidget tasks={tasks} isArabic={isArabic} onAddTask={onQuickAddTask} onToggleTask={onToggleTask} onBreakFriction={onBreakFriction} onOpenTasks={onOpenTasks} />
       <HomeHabitsWidget habits={habits} completedIds={completedHabitIds} isArabic={isArabic} onCompleteHabit={onCompleteHabit} onOpenHabits={onOpenHabits} />
 
-      <View style={styles.quickCard}>
-        <Text style={styles.quickTitle}>{t("الوصول السريع", "Quick navigation")}</Text>
-        <Text style={styles.quickText}>{t("المال والأفكار والعلاقات متاحة عند الحاجة، بعيدًا عن مساحة تركيزك الأساسية.", "Money, ideas, and relationships remain close without interrupting your focus.")}</Text>
-        <View style={styles.quickActions}>
-          <NavAction label={t("المال", "Money")} icon="account-balance-wallet" onPress={onOpenFinance} />
-          <NavAction label={t("العادات", "Habits")} icon="local-fire-department" onPress={onOpenHabits} />
-          <NavAction label={t("المستشار", "Advisor")} icon="psychology" onPress={onOpenAdvisor} />
+      <View style={styles.sectionCard}>
+        <Text style={styles.quickTitle}>{t("كل أقسام OMNI LIFE", "All OMNI LIFE sections")}</Text>
+        <Text style={styles.quickText}>{t("اختر أي قسم من البطاقات للوصول إليه مباشرة.", "Choose any card to open its section directly.")}</Text>
+        <View style={styles.sectionGrid}>
+          <SectionCard label={t("المهام", "Tasks")} hint={`${pending} ${t("متبقية", "pending")}`} icon="task-alt" color={colors.cyan} onPress={onOpenTasks} />
+          <SectionCard label={t("العادات", "Habits")} hint={`${habits.length} ${t("عادة", "habits")}`} icon="local-fire-department" color={colors.amber} onPress={onOpenHabits} />
+          <SectionCard label={t("المال", "Finance")} hint={t("التزاماتك", "Recurring entries")} icon="account-balance-wallet" color={colors.emerald} onPress={onOpenFinance} />
+          <SectionCard label={t("الأفكار", "Ideas")} hint={t("حوّلها لمهام", "Turn into tasks")} icon="lightbulb" color={colors.amber} onPress={onOpenIdeas} />
+          <SectionCard label={t("العلاقات", "Relationships")} hint={t("جهاتك المهمة", "Your key contacts")} icon="groups" color={colors.purple} onPress={onOpenRelationships} />
+          <SectionCard label={t("المستشار", "Advisor")} hint={t("خطوة عملية", "Next practical step")} icon="psychology" color={colors.cyan} onPress={onOpenAdvisor} />
+          <SectionCard label={t("المجتمع", "Community")} hint={t("دعم واشتراكات", "Support & plans")} icon="forum" color={colors.emerald} onPress={onOpenCommunity} />
+          <SectionCard label={t("التنبيهات", "Alerts")} hint={t("تذكيراتك", "Your reminders")} icon="notifications-active" color={colors.cyan} onPress={onOpenNotifications} />
+          <SectionCard label={t("الإعدادات", "Settings")} hint={t("التجربة", "Experience")} icon="settings" color={colors.muted} onPress={onOpenSettings} />
+          {isAdmin ? <SectionCard label={t("تحكم التطبيق", "App control")} hint={t("إدارة المحتوى", "Manage app content")} icon="admin-panel-settings" color={colors.emerald} onPress={onOpenAppControl} /> : null}
         </View>
       </View>
     </ScrollView>
@@ -90,8 +117,12 @@ function Metric({ label, value, color }: { label: string; value: string; color: 
   return <View style={styles.metric}><Text style={styles.metricLabel}>{label}</Text><Text style={[styles.metricValue, { color }]}>{value}</Text></View>;
 }
 
-function NavAction({ label, icon, onPress }: { label: string; icon: keyof typeof MaterialIcons.glyphMap; onPress: () => void }) {
-  return <Pressable onPress={onPress} style={({ pressed }) => [styles.navAction, pressed && styles.pressed]}><MaterialIcons name={icon} size={17} color={colors.cyan} /><Text style={styles.navActionText}>{label}</Text></Pressable>;
+function SectionCard({ label, hint, icon, color, onPress }: { label: string; hint: string; icon: keyof typeof MaterialIcons.glyphMap; color: string; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={({ pressed }) => [styles.sectionItem, { borderColor: `${color}38` }, pressed && styles.pressed]}><View style={[styles.sectionIcon, { backgroundColor: `${color}18` }]}><MaterialIcons name={icon} size={19} color={color} /></View><View style={{ flex: 1 }}><Text style={styles.sectionLabel}>{label}</Text><Text style={styles.sectionHint}>{hint}</Text></View><MaterialIcons name="arrow-back" size={15} color={colors.muted} /></Pressable>;
+}
+
+function Choice({ label, icon, selected, color, onPress }: { label: string; icon: keyof typeof MaterialIcons.glyphMap; selected: boolean; color: string; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={({ pressed }) => [styles.choice, selected && { borderColor: color, backgroundColor: `${color}16` }, pressed && styles.pressed]}><MaterialIcons name={icon} size={16} color={selected ? color : colors.muted} /><Text style={[styles.choiceText, selected && { color }]}>{label}</Text></Pressable>;
 }
 
 const styles = StyleSheet.create({
@@ -113,11 +144,21 @@ const styles = StyleSheet.create({
   metricLabel: { color: colors.muted, fontSize: 9, fontWeight: "700" },
   metricValue: { fontSize: 13, fontWeight: "900", marginTop: 3 },
   wisdom: { color: "#D8E6F2", fontSize: 10, lineHeight: 15 },
-  quickCard: { borderRadius: 20, padding: 14, gap: 7, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(56,216,255,0.20)" },
+  checkInCard: { borderRadius: 18, padding: 13, gap: 7, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(181,156,255,0.28)" },
+  checkInHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  checkInTitle: { color: colors.ink, fontSize: 12, fontWeight: "900", textAlign: "right" },
+  checkInHint: { color: colors.muted, fontSize: 9, marginTop: 2, textAlign: "right" },
+  choiceLabel: { color: colors.muted, fontSize: 9, fontWeight: "900", textAlign: "right", marginTop: 2 },
+  choiceRow: { flexDirection: "row", gap: 7 },
+  choice: { flex: 1, minHeight: 34, borderRadius: 10, borderWidth: 1, borderColor: "rgba(255,255,255,0.09)", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 5 },
+  choiceText: { color: colors.muted, fontSize: 9, fontWeight: "900" },
+  sectionCard: { borderRadius: 20, padding: 14, gap: 7, backgroundColor: colors.glass, borderWidth: 1, borderColor: "rgba(56,216,255,0.20)" },
   quickTitle: { color: colors.ink, fontSize: 14, fontWeight: "900" },
   quickText: { color: colors.muted, fontSize: 10, lineHeight: 15 },
-  quickActions: { flexDirection: "row", gap: 7, marginTop: 4 },
-  navAction: { flex: 1, minHeight: 35, borderRadius: 10, backgroundColor: "rgba(56,216,255,0.09)", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 },
-  navActionText: { color: colors.cyan, fontSize: 9, fontWeight: "900" },
+  sectionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 5 },
+  sectionItem: { width: "48.7%", minHeight: 68, borderRadius: 13, padding: 9, gap: 7, flexDirection: "row", alignItems: "center", backgroundColor: "rgba(255,255,255,0.028)", borderWidth: 1 },
+  sectionIcon: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  sectionLabel: { color: colors.ink, fontSize: 10, fontWeight: "900", textAlign: "right" },
+  sectionHint: { color: colors.muted, fontSize: 8, marginTop: 2, textAlign: "right" },
   pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
 });
