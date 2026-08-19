@@ -5,7 +5,7 @@ const BANK_MARKERS = /\b(purchase|withdrawal|withdraw|debit|credit|deposit|trans
 const EXPENSE_MARKERS = /\b(purchase|withdrawal|withdraw|debit|paid|payment|cash out)\b|مشتريات|شراء|سحب|خصم|مدفوع/i;
 const INCOME_MARKERS = /\b(credit|deposit|received|salary|cash in)\b|إيداع|تحويل وارد|تم إضافة|راتب|استلام/i;
 
-function normalizeDigits(value: string) { return value.replace(/[٠-٩]/g, (digit) => "٠١٢٣٤٥٦٧٨٩".indexOf(digit).toString()).replace(/[٫،]/g, ".").replace(/,/g, ""); }
+function normalizeDigits(value: string) { return value.replace(/[٠-٩]/g, (digit) => "٠١٢٣٤٥٦٧٨٩".indexOf(digit).toString()).replace(/٫/g, ".").replace(/[٬,،]/g, ""); }
 function parseAmount(body: string): number | null { const normalized = normalizeDigits(body); const patterns = [/(?:amount|amounting to|مبلغ|بقيمة|قيمة)\D{0,16}([0-9]+(?:\.[0-9]{1,2})?)/i, /([0-9]+(?:\.[0-9]{1,2})?)\s*(?:EGP|ج\.?\s*م\.?)/i, /(?:EGP|ج\.?\s*م\.?)\s*([0-9]+(?:\.[0-9]{1,2})?)/i]; for (const pattern of patterns) { const match = normalized.match(pattern); const amount = match ? Number(match[1]) : Number.NaN; if (Number.isFinite(amount) && amount > 0 && amount < 10_000_000) return Math.round(amount * 100) / 100; } return null; }
 function cleanMerchant(value: string | undefined) { return (value ?? "").replace(/\s+/g, " ").replace(/[.,;:]+$/, "").trim().slice(0, 80); }
 function parseMerchant(body: string) { const patterns = [/(?:at|merchant|لدى|تاجر)\s*[:\-]?\s*([^\n.،؛]{2,80})/i, /(?:from|من)\s*[:\-]?\s*([^\n.،؛]{2,80})/i, /(?:purchase|مشتريات|شراء)\s+(?:at|من|لدى)?\s*([^\n.،؛]{2,80})/i]; for (const pattern of patterns) { const merchant = cleanMerchant(body.match(pattern)?.[1]); if (merchant) return merchant; } return "عملية بنكية"; }

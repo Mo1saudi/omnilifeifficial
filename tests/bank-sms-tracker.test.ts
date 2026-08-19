@@ -13,6 +13,22 @@ describe("bank SMS parser", () => {
     expect(parseBankSms({ _id: 8, date: Date.now(), body: "EGP 2,000.00 credited to your account from salary" })?.direction).toBe("income");
     expect(parseBankSms({ _id: 9, date: Date.now(), body: "Your package arrives tomorrow" })).toBeNull();
   });
+
+  it("extracts amounts accurately across a representative synthetic Arabic and English corpus", () => {
+    const corpus = [
+      { body: "CIB: Purchase of EGP 2,000.75 at GREEN MART", amount: 2000.75, direction: "expense" },
+      { body: "تم سحب مبلغ ٣٬٥٠٠٫٢٥ ج.م من ماكينة ATM", amount: 3500.25, direction: "expense" },
+      { body: "تم إيداع مبلغ 1,250.50 EGP في حسابك من Salary", amount: 1250.5, direction: "income" },
+      { body: "Vodafone Cash: خصم ٧٥٫٥ ج.م لدى Pharmacy", amount: 75.5, direction: "expense" },
+      { body: "Debit card payment amounting to 450 EGP at CAFÉ", amount: 450, direction: "expense" },
+      { body: "NBE: تم إضافة ٩٬٩٩٩ ج.م إلى رصيدك", amount: 9999, direction: "income" },
+    ] as const;
+    for (const [index, sample] of corpus.entries()) {
+      const parsed = parseBankSms({ _id: 20 + index, date: Date.parse("2026-08-19T12:00:00Z"), body: sample.body });
+      expect(parsed?.amount, sample.body).toBe(sample.amount);
+      expect(parsed?.direction, sample.body).toBe(sample.direction);
+    }
+  });
 });
 
 describe("overspending assessment", () => {

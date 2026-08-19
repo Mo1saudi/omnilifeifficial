@@ -120,3 +120,4 @@
 - [x] Add optional commitment end dates, editable reminder schedules, pause/resume controls, and user-defined early-alert offsets.
 - [x] Add quick early-alert choices, expired-commitment renewal controls, and a monthly upcoming-commitment summary.
 - [x] Assess and implement a consent-based Android bank-SMS expense parser with local transaction tracking and overspending alerts where platform policy permits.
+- [x] Validate the bank-SMS parser against an expanded synthetic Arabic and English corpus, correct extraction defects, and document the measured result.
