@@ -4,6 +4,7 @@ import * as Notifications from "expo-notifications";
 import { buildOmniNotificationRoute, parseOmniNotificationTarget, supportsNativeNotifications, type OmniNotificationTarget } from "@/lib/notification-routing";
 import { buildEveningReviewSummary, getDailyEncouragement } from "@/lib/daily-home-guidance";
 import { configureNotificationSoundChannels, getSoundChannel, getSoundFile, type NotificationSoundSection } from "@/lib/notification-sound-service";
+import { cancelAndroidPersistentReminder, scheduleAndroidPersistentReminder } from "@/lib/android-background-reliability";
 
 export const OMNI_HIGH_PRIORITY_CHANNEL = "omni-life-high-priority";
 
@@ -116,6 +117,11 @@ export async function scheduleHighPriorityNotification(input: OmniNotificationIn
   const permission = await requestOmniNotificationPermissions();
   if (permission !== "granted") return null;
   if (scheduledAt.getTime() <= Date.now()) throw new Error("The notification time must be in the future.");
+  if (Platform.OS === "android") {
+    const identifier = `omni-bg-${input.target.kind}-${input.target.id}-${scheduledAt.getTime()}`;
+    const persistent = await scheduleAndroidPersistentReminder({ id: identifier, title: input.title, body: input.body, at: scheduledAt, route: buildOmniNotificationRoute(input.target), channelId: getSoundChannel(notificationSection(input)) });
+    if (persistent) return persistent;
+  }
 
   return Notifications.scheduleNotificationAsync({
     content: notificationContent(input),
@@ -131,14 +137,23 @@ export async function scheduleHighPriorityNotification(input: OmniNotificationIn
 export async function scheduleEveningBrainDumpReminder(isArabic: boolean, at: Date, previousId?: string | null) {
   const permission = await requestOmniNotificationPermissions();
   if (permission !== "granted") return null;
-  if (previousId) await Notifications.cancelScheduledNotificationAsync(previousId).catch(() => undefined);
+  if (previousId) {
+    await cancelAndroidPersistentReminder(previousId).catch(() => undefined);
+    await Notifications.cancelScheduledNotificationAsync(previousId).catch(() => undefined);
+  }
+  const input: OmniNotificationInput = {
+    title: isArabic ? "وقت إغلاق اليوم" : "Time to close the day",
+    body: isArabic ? "اكتب ما يشغل بالك للغد، ثم اترك يومك ينتهي بهدوء." : "Write down what is on your mind for tomorrow, then let the day end calmly.",
+    target: { kind: "dashboard", id: "evening-brain-dump" },
+    section: "evening",
+  };
+  if (Platform.OS === "android") {
+    const nativeId = "omni-bg-evening-brain-dump-daily";
+    const persistent = await scheduleAndroidPersistentReminder({ id: nativeId, title: input.title, body: input.body, at, route: buildOmniNotificationRoute(input.target), channelId: getSoundChannel("evening"), repeat: "daily" });
+    if (persistent) return persistent;
+  }
   return Notifications.scheduleNotificationAsync({
-    content: notificationContent({
-      title: isArabic ? "وقت إغلاق اليوم" : "Time to close the day",
-      body: isArabic ? "اكتب ما يشغل بالك للغد، ثم اترك يومك ينتهي بهدوء." : "Write down what is on your mind for tomorrow, then let the day end calmly.",
-      target: { kind: "dashboard", id: "evening-brain-dump" },
-      section: "evening",
-    }),
+    content: notificationContent(input),
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
       hour: at.getHours(),
@@ -149,12 +164,16 @@ export async function scheduleEveningBrainDumpReminder(isArabic: boolean, at: Da
 }
 
 export async function cancelEveningBrainDumpReminder(identifier?: string | null) {
-  if (identifier) await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
+  if (!identifier) return;
+  await cancelAndroidPersistentReminder(identifier).catch(() => undefined);
+  await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
 }
 
 /** Safely cancels a one-off OMNI LIFE scheduled alert, including a replaced Pomodoro cycle alert. */
 export async function cancelScheduledOmniNotification(identifier?: string | null) {
-  if (identifier) await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
+  if (!identifier) return;
+  await cancelAndroidPersistentReminder(identifier).catch(() => undefined);
+  await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
 }
 
 /** Schedules a habit reminder once, every day at the selected time, or every week on the selected weekday and time. */
@@ -164,6 +183,12 @@ export async function scheduleHabitReminderNotification(input: OmniNotificationI
   if (repeat === "once" && scheduledAt.getTime() <= Date.now()) throw new Error("The notification time must be in the future.");
 
   const channel = sectionChannel(input);
+  if (Platform.OS === "android" && repeat !== "once") {
+    const stamp = `${scheduledAt.getMonth() + 1}-${scheduledAt.getDate()}-${scheduledAt.getDay()}-${scheduledAt.getHours()}-${scheduledAt.getMinutes()}`;
+    const identifier = `omni-bg-${input.target.kind}-${input.target.id}-${repeat}-${stamp}`;
+    const persistent = await scheduleAndroidPersistentReminder({ id: identifier, title: input.title, body: input.body, at: scheduledAt, route: buildOmniNotificationRoute(input.target), channelId: getSoundChannel(notificationSection(input)), repeat });
+    if (persistent) return persistent;
+  }
   if (repeat === "daily") {
     return Notifications.scheduleNotificationAsync({
       content: notificationContent(input),
@@ -233,11 +258,8 @@ export async function scheduleAutomaticOmniRoutineNotifications(isArabic: boolea
 
   const ids: string[] = [];
   const schedule = async (date: Date, input: OmniNotificationInput) => {
-    const id = await Notifications.scheduleNotificationAsync({
-      content: notificationContent(input),
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...sectionChannel(input) },
-    });
-    ids.push(id);
+    const id = await scheduleHighPriorityNotification(input, date);
+    if (id) ids.push(id);
   };
   const now = new Date();
   for (let offset = 0; offset < 12; offset += 1) {

@@ -73,7 +73,7 @@ const config: ExpoConfig = {
     googleServicesFile: "./google-services.json",
     // READ_SMS is Android-only and requested only after the user enables the opt-in bank-SMS tracker.
     // Play distribution requires the applicable SMS Permissions Declaration and Data safety disclosure.
-    permissions: ["POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "READ_SMS", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "ACCESS_NOTIFICATION_POLICY"],
+    permissions: ["POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED", "WAKE_LOCK", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "READ_SMS", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "ACCESS_NOTIFICATION_POLICY"],
     intentFilters: [
       {
         action: "VIEW",

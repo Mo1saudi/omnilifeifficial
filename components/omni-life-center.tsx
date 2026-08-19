@@ -61,6 +61,7 @@ import { buildEnergyMatrix, chooseTunnelTask, createMicroGoalTitle, getMissedTas
 import { loadSoundPreferences, previewNotificationSound, saveSoundPreferences, type NotificationSoundSection } from "@/lib/notification-sound-service";
 import { DEFAULT_POMODORO_DURATIONS, normalizePomodoroDurations, type PomodoroDurations } from "@/lib/pomodoro-engine";
 import { requestFocusDndAccess, setFocusDoNotDisturb } from "@/lib/focus-do-not-disturb";
+import { getAndroidBackgroundReliabilityStatus, openAndroidBatteryOptimizationSettings, openAndroidExactAlarmSettings } from "@/lib/android-background-reliability";
 import { canAccessPremiumFeature, hasPremiumAccess } from "@/lib/subscription-guard";
 import { habitDailyTarget, scheduleHabitReminderTimes, scheduleTaskReminderOffsets, TASK_REMINDER_OPTIONS, type HabitFrequency, type TaskReminderOffset } from "@/lib/task-habit-planning";
 import type { OmniNotificationTarget } from "@/lib/notification-routing";
@@ -272,6 +273,7 @@ export function OmniLifeCenter() {
   const [customNotificationSounds, setCustomNotificationSounds] = useState(true);
   const [pomodoroDurations, setPomodoroDurations] = useState<PomodoroDurations>(DEFAULT_POMODORO_DURATIONS);
   const [focusDndEnabled, setFocusDndEnabled] = useState(false);
+  const [backgroundReliability, setBackgroundReliability] = useState({ available: false, exactAlarmAllowed: false, batteryOptimizationIgnored: false });
   const eveningClosureNotificationId = useRef<string | null>(null);
   const behavioralStateApplied = useRef(false);
 
@@ -287,6 +289,19 @@ export function OmniLifeCenter() {
       if (result === "unavailable") setToast(t("عدم الإزعاج التلقائي يتوفر في نسخة Android مخصصة فقط.", "Automatic Do Not Disturb is available only in a custom Android build."));
       else setToast(t("افتح إعدادات Android وامنح OMNI LIFE إذن عدم الإزعاج، ثم ارجع للتطبيق.", "Open Android Settings, grant OMNI LIFE Do Not Disturb access, then return to the app."));
     });
+  };
+  const refreshBackgroundReliability = useCallback(() => {
+    void getAndroidBackgroundReliabilityStatus().then(setBackgroundReliability).catch(() => setBackgroundReliability({ available: false, exactAlarmAllowed: false, batteryOptimizationIgnored: false }));
+  }, []);
+  const openExactAlarmAccess = () => {
+    void openAndroidExactAlarmSettings().then((opened) => {
+      if (!opened) setToast(t("إذن التنبيهات الدقيقة متاح في نسخة Android مخصصة فقط.", "Exact-alarm access is available only in a custom Android build."));
+    }).finally(() => setTimeout(refreshBackgroundReliability, 600));
+  };
+  const openBatteryOptimizationAccess = () => {
+    void openAndroidBatteryOptimizationSettings().then((opened) => {
+      if (!opened) setToast(t("إعدادات البطارية متاحة في نسخة Android مخصصة فقط.", "Battery settings are available only in a custom Android build."));
+    }).finally(() => setTimeout(refreshBackgroundReliability, 600));
   };
   useEffect(() => {
     void loadSoundPreferences().then((preferences) => setCustomNotificationSounds(preferences.useCustomSounds));
@@ -306,6 +321,7 @@ export function OmniLifeCenter() {
   useEffect(() => {
     void AsyncStorage.setItem(FOCUS_DND_STORAGE_KEY, String(focusDndEnabled));
   }, [focusDndEnabled]);
+  useEffect(() => { refreshBackgroundReliability(); }, [refreshBackgroundReliability]);
   const unreadCount = notifications.filter((item) => !item.read).length;
   const adminEmail = user?.email ?? manualProfile?.email ?? null;
   const isAdmin = isAuthorizedOmniAdmin(adminEmail);
@@ -1149,7 +1165,7 @@ export function OmniLifeCenter() {
     : screen === "community" ? <CommunityView userName={manualProfile?.fullName ?? user?.name ?? "OMNI LIFE user"} email={manualProfile?.email ?? user?.email ?? ""} isArabic={isArabic} initialPlan={checkoutPlan} onToast={setToast} />
     : screen === "weeklyReport" ? <WeeklyReportView t={t} report={weeklyReportQuery.data ?? null} preview={weeklyPreview} persona={weeklyPersona} onPersonaChange={setWeeklyPersona} loading={weeklyReportQuery.isLoading} />
     : screen === "admin" ? (isAdmin ? <AdminDashboardView isArabic={isArabic} onToast={setToast} /> : <View style={styles.emptyState}><Text style={styles.emptyTitle}>{t("هذه الصفحة مخصصة للمدير.", "This screen is restricted to the administrator.")}</Text></View>)
-    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} eveningClosureEnabled={eveningClosureEnabled} eveningClosureAt={eveningClosureAt} customNotificationSounds={customNotificationSounds} pomodoroDurations={pomodoroDurations} focusDndEnabled={focusDndEnabled} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onToggleEveningClosure={setEveningClosureEnabled} onChangeEveningClosureAt={setEveningClosureAt} onOpenEveningClosure={() => setBrainDumpVisible(true)} onToggleCustomNotificationSounds={(value) => { setCustomNotificationSounds(value); void saveSoundPreferences({ useCustomSounds: value }); }} onPreviewNotificationSound={(section: NotificationSoundSection) => { void previewNotificationSound(section); }} onChangePomodoroDurations={(next) => setPomodoroDurations(normalizePomodoroDurations(next))} onToggleFocusDnd={setFocusDndEnabled} onRequestFocusDndAccess={openFocusDndAccess} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} inAppAds={inAppAdsQuery.data ?? []} inAppAdsBusy={createInAppAdMutation.isPending || setInAppAdActiveMutation.isPending} onCreateInAppAd={(input) => { void handleCreateInAppAd(input); }} onSetInAppAdActive={(id, active) => { void handleSetInAppAdActive(id, active); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
+    : screen === "settings" ? <SettingsView isArabic={isArabic} hapticsEnabled={hapticsEnabled} dailyBriefingEnabled={dailyBriefingEnabled} eveningClosureEnabled={eveningClosureEnabled} eveningClosureAt={eveningClosureAt} customNotificationSounds={customNotificationSounds} pomodoroDurations={pomodoroDurations} focusDndEnabled={focusDndEnabled} backgroundReliability={backgroundReliability} t={t} onToggleLanguage={() => setIsArabic((value) => !value)} onToggleHaptics={setHapticsEnabled} onToggleDailyBriefing={setDailyBriefingEnabled} onToggleEveningClosure={setEveningClosureEnabled} onChangeEveningClosureAt={setEveningClosureAt} onOpenEveningClosure={() => setBrainDumpVisible(true)} onToggleCustomNotificationSounds={(value) => { setCustomNotificationSounds(value); void saveSoundPreferences({ useCustomSounds: value }); }} onPreviewNotificationSound={(section: NotificationSoundSection) => { void previewNotificationSound(section); }} onChangePomodoroDurations={(next) => setPomodoroDurations(normalizePomodoroDurations(next))} onToggleFocusDnd={setFocusDndEnabled} onRequestFocusDndAccess={openFocusDndAccess} onRefreshBackgroundReliability={refreshBackgroundReliability} onOpenExactAlarmSettings={openExactAlarmAccess} onOpenBatteryOptimizationSettings={openBatteryOptimizationAccess} onOpenNotifications={() => setScreen("notifications")} onOpenAdminDashboard={() => setScreen("admin")} isAuthenticated={isAuthenticated || Boolean(manualProfile)} isAdmin={isAdmin} adminEmail={adminEmail} onSignIn={() => { void startOAuthLogin(); }} onLogout={() => { void handleLogout(); }} adminBusy={recordAuditMutation.isPending} adminTasks={tasks.map((task) => ({ id: task.id, title: task.title, done: task.done }))} adminHabits={habits.map((habit) => ({ id: habit.id, title: habit.title, complete: completedHabitIds.includes(habit.id) }))} auditEntries={auditQuery.data ?? []} campaigns={campaignQuery.data ?? []} campaignBusy={createCampaignMutation.isPending} onCreateCampaign={(input) => { void handleCreateCampaign(input); }} inAppAds={inAppAdsQuery.data ?? []} inAppAdsBusy={createInAppAdMutation.isPending || setInAppAdActiveMutation.isPending} onCreateInAppAd={(input) => { void handleCreateInAppAd(input); }} onSetInAppAdActive={(id, active) => { void handleSetInAppAdActive(id, active); }} onAdminTaskAction={(id, action) => { void handleAdminTaskAction(id, action); }} onAdminHabitAction={(id, action) => { void handleAdminHabitAction(id, action); }} onAdminBulkAction={(action) => { void handleAdminBulkAction(action); }} adminSummary={{ activeTasks: tasks.filter((task) => !task.done).length, habits: habits.length, unreadAlerts: unreadCount }} />
     : <NotificationsView t={t} notifications={notifications} onBack={() => setScreen("dashboard")} onMarkAll={() => { setNotifications((current) => current.map((item) => ({ ...item, read: true }))); setToast(t("تم تعليم الإشعارات كمقروءة.", "Notifications marked as read.")); }} onToggle={(id) => setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: !item.read } : item))} />;
 
   if (screen === "finance") content = <FinanceCashflowV2

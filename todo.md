@@ -143,3 +143,6 @@
 - [x] Persist authenticated manual user sessions securely so returning users do not need to sign in on every app launch.
 - [x] Add an opt-in Do Not Disturb setting that activates only while a focus session is running, with device-specific fallbacks and clear limitation messaging.
 - [x] Add task project and tag metadata, tag selection in task planning, and focus-session time tracking grouped by project and tags.
+- [x] Add policy-compliant Android exact-alarm, boot-receive, wake-lock, foreground-service, and battery-optimization manifest configuration where justified.
+- [x] Add Android native boot and package-replacement restoration for OMNI LIFE’s durable local reminder schedule, without claiming to bypass Doze or force-start the app.
+- [x] Add explicit user-consent controls and status messaging for battery-optimization guidance and background reminder reliability.
