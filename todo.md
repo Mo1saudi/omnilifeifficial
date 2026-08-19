@@ -150,3 +150,5 @@
 - [x] Inspect logs and build configuration, clear only rebuildable caches, and resolve reproducible OMNI LIFE project errors.
 - [x] Clear rebuildable Gradle cache artifacts and restart the OMNI LIFE local development environment.
 - [x] Simplify the Android publication configuration without removing required OMNI LIFE native features.
+- [ ] Expand the server-side Arabic AI assistant with chat, task planning, anti-procrastination support, weekly summaries, finance insights, and habit-plan guidance.
+- [x] Integrate Gemini through a secure server-side provider path without exposing credentials in the OMNI LIFE mobile client.
