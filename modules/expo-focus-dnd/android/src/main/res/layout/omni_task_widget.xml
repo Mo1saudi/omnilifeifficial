@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/omni_widget_background"
+  android:gravity="center_vertical"
+  android:orientation="vertical"
+  android:padding="18dp">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+    <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:orientation="vertical">
+      <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="OMNI LIFE"
+        android:textColor="#F3FBFF"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+      <TextView
+        android:id="@+id/widget_subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:textColor="#9ED7E7"
+        android:textSize="12sp" />
+    </LinearLayout>
+    <TextView
+      android:id="@+id/widget_add"
+      android:layout_width="42dp"
+      android:layout_height="42dp"
+      android:background="@drawable/omni_widget_add"
+      android:gravity="center"
+      android:text="+"
+      android:textColor="#06202B"
+      android:textSize="28sp"
+      android:textStyle="bold" />
+  </LinearLayout>
+
+  <TextView android:id="@+id/widget_task_one" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="15dp" android:ellipsize="end" android:maxLines="1" android:textColor="#F3FBFF" android:textSize="15sp" />
+  <TextView android:id="@+id/widget_task_two" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:ellipsize="end" android:maxLines="1" android:textColor="#D1EAF2" android:textSize="14sp" />
+  <TextView android:id="@+id/widget_task_three" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:ellipsize="end" android:maxLines="1" android:textColor="#D1EAF2" android:textSize="14sp" />
+</LinearLayout>

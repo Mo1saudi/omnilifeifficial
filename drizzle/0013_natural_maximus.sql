@@ -1,0 +1,2 @@
+ALTER TABLE `notification_campaigns` MODIFY COLUMN `audience` enum('all_opted_in','manual_users','oauth_users','free_users','paid_users','selected_manual_users') NOT NULL DEFAULT 'all_opted_in';--> statement-breakpoint
+ALTER TABLE `notification_campaigns` ADD `recipientEmails` text;
